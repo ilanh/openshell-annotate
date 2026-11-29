@@ -138,7 +138,7 @@ comment) if the pin is unchanged and everything already passed. Dispatch it by h
    without pushing and is reported on the issue for a human to resolve;
 2. moves the pin when upstream has a newer tag (`scripts/openshell-next.sh update`) and commits it as
    `github-actions[bot]` with a `Signed-off-by` line;
-3. runs `cargo fmt --check`, clippy, `cargo test --locked` and `scripts/gen-docs.sh --check` in the same job;
+3. installs Rust **1.95** (main CI stays on 1.94 until `Cargo.toml`'s `rust-version` is bumped on purpose; the newest upstream prerelease may need a newer toolchain) and runs `cargo fmt --check`, clippy, `cargo test --locked` and `scripts/gen-docs.sh --check` in the same job;
 4. pushes the branch, even when the tests fail (the branch mirrors upstream; the fix is made on top), then dispatches
    `ci.yml` on it, because a push with `GITHUB_TOKEN` starts no `push` workflow. The dispatched run publishes its result
    as the commit statuses `CI (dispatched) / check` and `CI (dispatched) / audit`, which is what the tracking PR shows.
