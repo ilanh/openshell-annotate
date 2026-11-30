@@ -1,8 +1,9 @@
 //! Validation that mirrors OpenShell's authored-policy rules.
 //!
 //! Authoritative checks live in `openshell-policy-schema` (parsing, unknown fields) and in
-//! [`gateway_violations`], which calls `openshell_policy::validate_and_canonicalize_sandbox_policy`
-//! (OpenShell v0.1.9, the same tag as the schema crate). This module also re-implements the
+//! [`gateway_violations`], which runs the same offline checks as `openshell policy lint`
+//! (`openshell_policy::find_endpoint_ambiguities` and `validate_and_canonicalize_authored_policy`,
+//! OpenShell v0.1.10, the same tag as the schema crate). This module also re-implements the
 //! file-level semantic rules documented in `docs/how-it-works/policies/schema.mdx` so errors carry
 //! directive locations. `generate` round-trips its output through `parse_policy` and the gateway
 //! validator.
@@ -77,6 +78,21 @@ pub fn host_warning(host: &str) -> Option<String> {
     let h = host.trim_matches(|c| c == '[' || c == ']');
     let v4 = h.parse::<std::net::Ipv6Addr>().ok()?.to_ipv4_mapped()?;
     Some(format!("`{host}` is an IPv4-mapped IPv6 address; OpenShell v0.1.8+ evaluates these destinations as IPv4, so the rule never matches: use `{v4}`"))
+}
+
+/// Returns a warning when `host` is an address in the NAT64 well-known prefix `64:ff9b::/96`, such as `64:ff9b::a00:5`.
+///
+/// Since OpenShell v0.1.10 (ai-openshell/openshell#5793) the SSRF checks classify such an address as the IPv4 address it
+/// embeds (`10.0.0.5`): loopback, link-local and metadata addresses stay blocked, and a private one needs an explicit
+/// grant like the IPv4 literal. Network-specific NAT64 prefixes are only known at runtime and are not checked here.
+pub fn nat64_warning(host: &str) -> Option<String> {
+    let h = host.trim_matches(|c| c == '[' || c == ']');
+    let o = h.parse::<std::net::Ipv6Addr>().ok()?.octets();
+    if o[..12] != [0, 0x64, 0xff, 0x9b, 0, 0, 0, 0, 0, 0, 0, 0] {
+        return None;
+    }
+    let v4 = std::net::Ipv4Addr::new(o[12], o[13], o[14], o[15]);
+    Some(format!("`{host}` is in the NAT64 prefix 64:ff9b::/96; OpenShell v0.1.10+ checks it as the IPv4 address it embeds (`{v4}`): loopback, link-local and metadata addresses stay blocked and private ones need their own grant, so prefer `{v4}` (or its host name)"))
 }
 
 /// Private and special-use IPv4 ranges a wildcard endpoint no longer admits as IP literals since OpenShell v0.1.9
@@ -453,11 +469,8 @@ pub fn check_document(doc: &PolicyDocument) -> (Vec<String>, Vec<String>) {
         }
     }
     for (key, rule) in &doc.network_policies {
-        if key.starts_with("_provider_") {
-            errs.push(format!(
-                "network_policies.{key}: rule keys starting with `_provider_` are reserved"
-            ));
-        }
+        // Rule keys starting with `_provider_` are reported by `gateway_violations`
+        // (`validate_and_canonicalize_authored_policy`, OpenShell v0.1.10).
         if rule.binaries.is_empty() {
             warns.push(format!("network_policies.{key}: empty `binaries` matches no executable, so the rule allows nothing"));
         }
@@ -470,7 +483,10 @@ pub fn check_document(doc: &PolicyDocument) -> (Vec<String>, Vec<String>) {
                 if let Err(m) = check_host(&ep.host) {
                     errs.push(format!("{at}: {m}"));
                 }
-                if let Some(m) = host_warning(&ep.host) {
+                for m in [host_warning(&ep.host), nat64_warning(&ep.host)]
+                    .into_iter()
+                    .flatten()
+                {
                     warns.push(format!("{at}: {m}"));
                 }
                 if ep.allowed_ips.is_empty() {
@@ -521,21 +537,32 @@ pub fn miette_str(e: &miette::Report) -> String {
         .join(": ")
 }
 
-/// Runs the OpenShell gateway validator on an authored policy.
+/// Runs OpenShell's offline checks for an authored policy file, the ones `openshell policy lint` runs (OpenShell v0.1.10,
+/// ai-openshell/openshell#5358).
 ///
-/// `Ok(empty)` means `validate_and_canonicalize_sandbox_policy` accepted it. `Ok(messages)` are
-/// the violation strings (the same text the gateway reports). `Err` is a parse or conversion
-/// failure.
+/// That is `parse_sandbox_policy` (which rejects `endpoint_settings`, a Cedar-only section, in a YAML policy file),
+/// `find_endpoint_ambiguities` (endpoints that can match the same request but disagree on connection or parsing
+/// metadata, such as `protocol`) and `validate_and_canonicalize_authored_policy` (the gateway validator plus reserved
+/// `_provider_` rule keys, credential-binding structure and the encoded size limit). `openshell policy lint` also checks
+/// the configuration of built-in `openshell/*` middlewares, which needs the supervisor's middleware crate; annotate
+/// does not generate middlewares and leaves that to the gateway.
+///
+/// `Ok(empty)` means the policy passed. `Ok(messages)` are the violation strings (the same text OpenShell reports).
+/// `Err` is a parse or conversion failure.
 ///
 /// # Errors
 ///
 /// Returns the parse error when the YAML is not a sandbox policy the gateway can load.
 pub fn gateway_violations(yaml: &str) -> Result<Vec<String>, String> {
     let policy = openshell_policy::parse_sandbox_policy(yaml).map_err(|e| miette_str(&e))?;
-    match openshell_policy::validate_and_canonicalize_sandbox_policy(policy) {
-        Ok(_) => Ok(Vec::new()),
-        Err(e) => Ok(e.violations().iter().map(ToString::to_string).collect()),
+    let mut out: Vec<String> = openshell_policy::find_endpoint_ambiguities(&policy)
+        .iter()
+        .map(ToString::to_string)
+        .collect();
+    if let Err(violations) = openshell_policy::validate_and_canonicalize_authored_policy(policy) {
+        out.extend(violations);
     }
+    Ok(out)
 }
 
 #[cfg(test)]
@@ -567,6 +594,76 @@ mod tests {
         assert!(host_warning("203.0.113.7").is_none());
         assert!(host_warning("2001:db8::1").is_none());
         assert!(host_warning("api.example.com").is_none());
+    }
+
+    #[test]
+    fn nat64_hosts_warn() {
+        assert!(nat64_warning("64:ff9b::a00:5")
+            .unwrap()
+            .contains("embeds (`10.0.0.5`)"));
+        assert!(nat64_warning("[64:ff9b::7f00:1]")
+            .unwrap()
+            .contains("`127.0.0.1`"));
+        assert!(nat64_warning("64:ff9b::cb00:7107").is_some());
+        assert!(nat64_warning("64:ff9b:1::a00:5").is_none());
+        assert!(nat64_warning("2001:db8::1").is_none());
+        assert!(nat64_warning("10.0.0.5").is_none());
+        assert!(nat64_warning("api.example.com").is_none());
+    }
+
+    /// OpenShell v0.1.10 (ai-openshell/openshell#5006): `endpoint_settings` is a Cedar-only section. The schema crate
+    /// parses it (and rejects unknown keys inside it), but a YAML policy file is rejected.
+    #[test]
+    fn endpoint_settings_rejected_in_policy_files() {
+        let base = "version: 1\nnetwork_policies:\n  api:\n    endpoints:\n      - { host: api.example.com, port: 443 }\n    binaries:\n      - { path: /usr/bin/curl }\n";
+        let with = format!(
+            "{base}endpoint_settings:\n  - {{ host: api.example.com, port: 443, tls: skip }}\n"
+        );
+        assert!(openshell_policy_schema::parse_policy(&with).is_ok());
+        let e = gateway_violations(&with).unwrap_err();
+        assert!(
+            e.contains("endpoint_settings is not an authored policy section"),
+            "{e}"
+        );
+        assert_eq!(gateway_violations(base).unwrap(), Vec::<String>::new());
+        let unknown = format!(
+            "{base}endpoint_settings:\n  - {{ host: api.example.com, port: 443, bogus: 1 }}\n"
+        );
+        assert!(openshell_policy_schema::parse_policy(&unknown).is_err());
+        assert!(gateway_violations(&unknown).is_err());
+    }
+
+    /// OpenShell v0.1.10 (ai-openshell/openshell#5274) authorizes a request only with endpoints using the protocol of
+    /// the selected route, and `openshell policy lint` (#5358) reports endpoints that match the same request with
+    /// different protocols. Same-protocol overlaps still combine.
+    #[test]
+    fn gateway_violations_report_protocol_ambiguity() {
+        let policy = |second: &str| {
+            format!("version: 1\nnetwork_policies:\n  api:\n    endpoints:\n      - {{ host: api.example.com, port: 443, protocol: rest, access: read-only }}\n    binaries:\n      - {{ path: /usr/bin/python3 }}\n  rpc:\n    endpoints:\n      - {{ host: api.example.com, port: 443, {second} }}\n    binaries:\n      - {{ path: /usr/bin/python3 }}\n")
+        };
+        let vs = gateway_violations(&policy(
+            "protocol: json-rpc, rules: [{ allow: { method: \"*\" } }]",
+        ))
+        .unwrap();
+        assert!(
+            vs.iter()
+                .any(|v| v.contains("conflicting metadata") && v.contains("json-rpc")),
+            "{vs:?}"
+        );
+        assert_eq!(
+            gateway_violations(&policy("protocol: rest, access: read-write")).unwrap(),
+            Vec::<String>::new()
+        );
+    }
+
+    #[test]
+    fn gateway_violations_report_reserved_provider_keys() {
+        let vs = gateway_violations("version: 1\nnetwork_policies:\n  _provider_x:\n    endpoints:\n      - { host: api.example.com, port: 443 }\n    binaries:\n      - { path: /usr/bin/curl }\n").unwrap();
+        assert!(
+            vs.iter()
+                .any(|v| v.contains("reserved '_provider_' prefix")),
+            "{vs:?}"
+        );
     }
 
     #[test]

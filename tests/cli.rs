@@ -1048,6 +1048,48 @@ fn diff_logs_clean_when_everything_is_covered() {
     assert_eq!(o.status.code(), Some(1));
 }
 
+/// OpenShell v0.1.10 (ai-openshell/openshell#5251) names the real process on network and HTTP events (`pid`,
+/// `created_time`, the parent's `pid`) instead of pid 0, and gateway audit records (class 6003) list the resources a
+/// change touched with `resources[].data` (#5612). diff-logs keys on the binary path only and skips class 6003, so the
+/// v0.1.10 shape gives the same result as the older records in `ocsf.jsonl`.
+#[test]
+fn diff_logs_reads_openshell_0_1_10_process_and_audit_records() {
+    let t = fixture();
+    let (code, v) = diff_json(t.path(), "ocsf-0.1.10.jsonl");
+    let (old_code, old) = diff_json(t.path(), "ocsf.jsonl");
+    assert_eq!((code, v["events"].as_u64()), (old_code, Some(4)));
+    let k = kinds(&v);
+    let kind_host = |k: &[(String, String, String)]| {
+        let mut x: Vec<(String, String)> =
+            k.iter().map(|(a, b, _)| (a.clone(), b.clone())).collect();
+        x.sort();
+        x
+    };
+    assert_eq!(kind_host(&k), kind_host(&kinds(&old)));
+    // the actor is the process itself, never its parent (the HTTP record now names it too)
+    assert!(
+        !k.iter()
+            .any(|(_, _, b)| b == "/usr/bin/bash" || b == "/usr/bin/sh"),
+        "{k:?}"
+    );
+    assert!(
+        k.contains(&(
+            "missing_egress".into(),
+            "api.newvendor.io".into(),
+            "/usr/bin/python3.12".into()
+        )),
+        "{k:?}"
+    );
+    assert!(
+        k.contains(&(
+            "l7_allow".into(),
+            "huggingface.co".into(),
+            "/usr/bin/python3.12".into()
+        )),
+        "{k:?}"
+    );
+}
+
 #[test]
 fn diff_logs_write_places_directives_and_is_idempotent() {
     let t = fixture();
@@ -2269,6 +2311,76 @@ fn lint_policy_warns_about_ipv4_mapped_hosts() {
         s.contains(
             "a.js:1: warning[directive]: `[::ffff:203.0.113.7]` is an IPv4-mapped IPv6 address"
         ),
+        "{s}"
+    );
+}
+
+/// OpenShell v0.1.10 (ai-openshell/openshell#5006): `endpoint_settings` belongs to Cedar policies; a YAML policy file is
+/// rejected, by `lint --policy` and `drift` alike, with OpenShell's own message.
+#[test]
+fn endpoint_settings_in_a_policy_file_is_rejected() {
+    let t = tempfile::tempdir().unwrap();
+    std::fs::write(
+        t.path().join("a.py"),
+        "# @openshell egress api.example.com:443 reason=\"api\" bin=/usr/bin/python3\nprint(1)\n",
+    )
+    .unwrap();
+    let o = run(t.path(), &["generate", "-o", "p.yaml"]);
+    assert_eq!(o.status.code(), Some(0), "{}", err(&o));
+    let mut policy = std::fs::read_to_string(t.path().join("p.yaml")).unwrap();
+    let o = run(t.path(), &["drift", "--policy", "p.yaml"]);
+    assert_eq!(o.status.code(), Some(0), "{}{}", out(&o), err(&o));
+    policy.push_str("endpoint_settings:\n  - { host: api.example.com, port: 443, tls: skip }\n");
+    std::fs::write(t.path().join("p.yaml"), &policy).unwrap();
+    let msg = "endpoint_settings is not an authored policy section";
+    let o = run(
+        t.path(),
+        &["lint", "--format", "compact", "--policy", "p.yaml"],
+    );
+    assert_eq!(o.status.code(), Some(1));
+    assert!(out(&o).contains(msg), "{}{}", out(&o), err(&o));
+    let o = run(t.path(), &["drift", "--policy", "p.yaml"]);
+    assert_eq!(o.status.code(), Some(1));
+    assert!(err(&o).contains(msg), "{}{}", out(&o), err(&o));
+}
+
+/// OpenShell v0.1.10 (ai-openshell/openshell#5274) authorizes a request only with endpoints using the protocol of the
+/// selected route, and like `openshell policy lint` (#5358) annotate rejects endpoints that match the same requests
+/// with different protocols. Directive endpoints have no path selector, so two rules on one host and port tie.
+#[test]
+fn generate_rejects_one_host_and_port_with_two_protocols() {
+    let t = tempfile::tempdir().unwrap();
+    std::fs::write(
+        t.path().join("a.py"),
+        concat!(
+            "# @openshell egress api.example.com:443 reason=\"REST reads\" protocol=rest access=read-only bin=/usr/bin/python3\n",
+            "# @openshell egress api.example.com:443 reason=\"JSON-RPC\" protocol=json-rpc allow=\"POST:/rpc\" rule=rpc bin=/usr/bin/python3\n",
+            "print(1)\n"
+        ),
+    )
+    .unwrap();
+    let o = run(t.path(), &["generate"]);
+    assert_eq!(o.status.code(), Some(1));
+    assert!(
+        err(&o).contains("conflicting metadata") && err(&o).contains("json-rpc"),
+        "{}",
+        err(&o)
+    );
+}
+
+/// OpenShell v0.1.10 (ai-openshell/openshell#5793) checks NAT64 addresses (`64:ff9b::/96`) as the IPv4 address they
+/// embed.
+#[test]
+fn lint_warns_about_nat64_hosts() {
+    let t = tempfile::tempdir().unwrap();
+    std::fs::write(
+        t.path().join("a.js"),
+        "// @openshell egress [64:ff9b::a00:5]:443 reason=\"db\"\nconsole.log(1)\n",
+    )
+    .unwrap();
+    let s = out(&run(t.path(), &["lint", "--format", "compact"]));
+    assert!(
+        s.contains("is in the NAT64 prefix 64:ff9b::/96") && s.contains("`10.0.0.5`"),
         "{s}"
     );
 }

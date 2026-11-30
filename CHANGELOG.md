@@ -5,6 +5,13 @@ version section and adds the squash-merged PR titles since the previous tag. Ver
 
 ## [Unreleased]
 
+- chore(deps): build against OpenShell v0.1.10 (`openshell-policy-schema`, `openshell-policy`, commit 152c59d); docs, generated policy headers and the `diff-logs`/`--image` notes now name v0.1.10. v0.1.10 still declares `rust-version = "1.94"`, so main stays on Rust 1.94 (#113)
+- feat(validate): `lint --policy`, `drift` and `generate` run the offline checks of `openshell policy lint` (OpenShell v0.1.10, ai-openshell/openshell#5358): `find_endpoint_ambiguities` and `validate_and_canonicalize_authored_policy` (reserved `_provider_` keys, credential bindings, size limit) next to the gateway validator. Endpoints that match the same requests with different protocols are now an error, since a request is authorized only by endpoints using the selected route's protocol (ai-openshell/openshell#5274) (#113)
+- feat(validate): a YAML policy file with `endpoint_settings` (a Cedar-only section, ai-openshell/openshell#5006) is rejected by `lint --policy` and `drift` with OpenShell's message (#113)
+- feat(lint): warn about hosts in the NAT64 prefix `64:ff9b::/96` in directives and `--policy` files: OpenShell v0.1.10 checks them as the embedded IPv4 address (ai-openshell/openshell#5793) (#113)
+- docs: `--scaffold-profiles` mentions `auth_style: path_subtree` (ai-openshell/openshell#5675); README and DEVELOPING cover the v0.1.10 changes, `openshell policy lint`, and the known v0.1.10 regression on Kubernetes nodes with kernels older than 6.4 (ai-openshell/openshell#6069) (#113)
+- test: `diff-logs` reads v0.1.10 records with the real process (`pid`, `created_time`, parent `pid`, ai-openshell/openshell#5251) and skips gateway audit records with `resources[].data` (ai-openshell/openshell#5612) (#113)
+- chore(audit): ignore RUSTSEC-2026-0600 (kube-client 5.0.0, exact pin in OpenShell `openshell-crypto`, only in `Cargo.lock`) in `.cargo/audit.toml` until an OpenShell release moves kube to >= 5.2.0 (#114)
 - chore(deps): build against OpenShell v0.1.9 (`openshell-policy-schema`, `openshell-policy`, commit ce58cf8); docs, generated policy headers and the `diff-logs`/`--image` notes now name v0.1.9 (#107)
 - feat(lint): warn when a wildcard host in an `egress` directive or a `--policy` endpoint without `allowed_ips` can match a private IP literal (`10.*.*.*`, `**.*.*`): since OpenShell v0.1.9 a wildcard endpoint no longer allows private IP literals on its own (#107)
 - test: the gateway validator rejects middleware selectors with a port (OpenShell v0.1.9); `diff-logs` skips gateway API Activity denials in both the old (`type_uid` 600399) and the new Create/Update/Delete shape (#107)

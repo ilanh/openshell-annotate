@@ -12,7 +12,8 @@ unmaintained = "all"
 # No ignores. RUSTSEC-2026-0459 (libsqlite3-sys 0.37.0, #76), which .cargo/audit.toml ignores, is not reported here:
 # cargo-deny checks the resolved build graph, and libsqlite3-sys (OpenShell openshell-crypto -> sqlx -> sqlx-sqlite) is
 # only in Cargo.lock, not in any build of this crate (`cargo tree -i libsqlite3-sys --target all` prints nothing).
-# cargo audit reads the whole lockfile, which is why it still needs its ignore. Add an entry here only with a reason.
+# cargo audit reads the whole lockfile, which is why it still needs its ignore. The same goes for RUSTSEC-2026-0600
+# (kube-client 5.0.0 through OpenShell openshell-crypto, #114). Add an entry here only with a reason.
 ignore = []
 
 [licenses]
