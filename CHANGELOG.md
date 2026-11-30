@@ -5,6 +5,7 @@ version section and adds the squash-merged PR titles since the previous tag. Ver
 
 ## [Unreleased]
 
+- chore(ci): `openshell-next` builds with Rust 1.95: OpenShell v0.1.11-pre.2 declares `rust-version = "1.95"`, so `Cargo.toml` `rust-version`, the CI, Security, Upstream compatibility and Release workflows, the Dockerfile, the `version: source` action fallback and the docs move from 1.94 to 1.95 on this branch (main stays on 1.94 with OpenShell v0.1.10) (#116)
 - chore(deps): build against OpenShell v0.1.9 (`openshell-policy-schema`, `openshell-policy`, commit ce58cf8); docs, generated policy headers and the `diff-logs`/`--image` notes now name v0.1.9 (#107)
 - feat(lint): warn when a wildcard host in an `egress` directive or a `--policy` endpoint without `allowed_ips` can match a private IP literal (`10.*.*.*`, `**.*.*`): since OpenShell v0.1.9 a wildcard endpoint no longer allows private IP literals on its own (#107)
 - test: the gateway validator rejects middleware selectors with a port (OpenShell v0.1.9); `diff-logs` skips gateway API Activity denials in both the old (`type_uid` 600399) and the new Create/Update/Delete shape (#107)
