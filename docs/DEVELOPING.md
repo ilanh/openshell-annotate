@@ -134,11 +134,15 @@ false`), so a delayed early run is not cancelled when the later one starts; the 
 comment) if the pin is unchanged and everything already passed. Dispatch it by hand when you need a bump now. It:
 
 1. checks out `openshell-next` (recreating it from `main` if it was deleted) and merges `origin/main` into it with a
-   signed-off merge commit. If both sides changed the pin it keeps the newer tag; any other conflict stops the run
-   without pushing and is reported on the issue for a human to resolve;
+   signed-off merge commit. If both sides changed the pin it keeps the newer tag (and the branch's `rust-version` when
+   it is higher than main's); any other conflict stops the run without pushing and is reported on the issue for a
+   human to resolve;
 2. moves the pin when upstream has a newer tag (`scripts/openshell-next.sh update`) and commits it as
    `github-actions[bot]` with a `Signed-off-by` line;
-3. runs `cargo fmt --check`, clippy, `cargo test --locked` and `scripts/gen-docs.sh --check` in the same job;
+3. installs the Rust version the branch needs, the highest `rust-version` of openshell-annotate and the pinned
+   OpenShell crates (`scripts/openshell-next.sh toolchain`; v0.1.11-pre.2 needs 1.95), and runs `cargo fmt --check`,
+   clippy, `cargo test --locked` and `scripts/gen-docs.sh --check` in the same job. The dispatched `ci.yml` uses the
+   toolchain the branch's own `ci.yml` pins;
 4. pushes the branch, even when the tests fail (the branch mirrors upstream; the fix is made on top), then dispatches
    `ci.yml` on it, because a push with `GITHUB_TOKEN` starts no `push` workflow. The dispatched run publishes its result
    as the commit statuses `CI (dispatched) / check` and `CI (dispatched) / audit`, which is what the tracking PR shows.
