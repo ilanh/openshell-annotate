@@ -8,7 +8,7 @@ un-annotated calls, and gates CI on drift.
 > **Independent community project.** openshell-annotate is not affiliated with, endorsed by, or sponsored by
 > NVIDIA. It uses NVIDIA OpenShell's public policy schema crate (Apache-2.0) to validate what it generates.
 
-Early pre-release **v0.1.0-rc.3** (targets OpenShell policy schema v1, `openshell-policy-schema` @ v0.1.9).
+Early pre-release **v0.1.0-rc.3** (targets OpenShell policy schema v1, `openshell-policy-schema` @ v0.1.10).
 Licensed under Apache-2.0.
 
 ## Try it in two minutes
@@ -136,7 +136,7 @@ stderr. Exit codes and `--deny-warnings` do not depend on the format.
 
 ### Files the image keeps outside OpenShell's baseline (`generate --image`)
 
-OpenShell 0.1.9 only lets the sandbox read `/usr /lib /etc /app /var/log /proc /dev/urandom` (plus the workspace when
+OpenShell 0.1.10 only lets the sandbox read `/usr /lib /etc /app /var/log /proc /dev/urandom` (plus the workspace when
 `include_workdir` is on) once a `filesystem_policy` exists, and it does not log filesystem denials
 ([ai-openshell/openshell#4270](https://github.com/ai-openshell/openshell/issues/4270)), so an application under `/opt/<app>` fails with a bare
 `EACCES`. `generate --image IMAGE` inspects the image (docker, then podman: WORKDIR, ENTRYPOINT, CMD, and the directory
@@ -361,12 +361,32 @@ the rule; a profile bound to other binaries (the bundled `github` profile is for
   `allowed_ips`. Middleware selectors (`network_middlewares.*.endpoints`) can no longer include a port
   (ai-openshell/openshell#4359); annotate does not generate middlewares, but `lint --policy`, `drift` and `generate` run
   the gateway validator on committed policies and report it.
+- OpenShell v0.1.10 changes: `lint --policy`, `drift` and `generate` run the same offline checks as the new
+  `openshell policy lint` (ai-openshell/openshell#5358): the gateway validator plus endpoint ambiguity, reserved
+  `_provider_` rule keys, credential-binding structure and the encoded size limit (not the configuration of built-in
+  `openshell/*` middlewares, which annotate does not generate). A request is now authorized only by endpoints that use
+  the protocol of the route it matched (ai-openshell/openshell#5274), and endpoints that match the same requests with
+  different protocols are rejected; directive endpoints carry no path selector, so two rules on one host and port with
+  different `protocol=` fail `generate`: use one protocol per host and port. `endpoint_settings` is a Cedar-only
+  section (ai-openshell/openshell#5006): a YAML policy file that contains it is rejected. A host in the NAT64 prefix
+  `64:ff9b::/96` is checked as the IPv4 address it embeds (ai-openshell/openshell#5793), so lint warns about it. Policy
+  DNS can answer AAAA queries (`policy_dns_ipv6_egress` is a driver setting, not a policy key). Network and HTTP OCSF
+  events name the real process (`pid`, `created_time`, parent `pid`) instead of pid 0 (ai-openshell/openshell#5251);
+  `diff-logs` reads only the binary path, so nothing changes. Provider profiles accept `auth_style: path_subtree`
+  (ai-openshell/openshell#5675), mentioned in `--scaffold-profiles` output.
+- Known upstream issue in OpenShell v0.1.10: on Kubernetes nodes with a kernel older than 6.4 (for example RHEL 9 /
+  RHCOS 9.6, kernel 5.14) every outbound connection from a sandbox fails with `EIO`, allowed or denied, and no `NET:*`
+  event is logged (ai-openshell/openshell#6069). `diff-logs` then has nothing to read, and the sandbox flow cannot
+  exercise egress there. The report covers the Kubernetes driver; the same node worked with earlier releases, so keep
+  such clusters on v0.1.9 until upstream fixes it.
 - Filesystem/process/landlock are startup-only in OpenShell; drift labels them `startup`.
-- `diff-logs` only sees network and L7 events: OpenShell 0.1.9 does not log Landlock/filesystem denials (upstream #4270), log
+- `diff-logs` only sees network and L7 events: OpenShell 0.1.10 does not log Landlock/filesystem denials (upstream #4270), log
   delivery is batched and best-effort (wait a few seconds after the workload; absence of an event is not proof), and `NET:REFUSE` lines carry no binary.
   A helper spawned by an allowed binary (git -> git-remote-http) is matched through its parent.
 - Semantic checks mirror `openshell-policy::validate_sandbox_policy` (documented rules) but the authoritative
-  validation is the gateway (`openshell sandbox create --policy`) and, soon, `openshell policy lint` (#4035).
+  validation is the gateway (`openshell sandbox create --policy`). Since OpenShell v0.1.10, `openshell policy lint
+  policy.yaml` checks a file offline with the CLI's own rules; run it on generated policies too when the `openshell`
+  CLI is installed.
 
 ## Develop
 

@@ -523,6 +523,7 @@ pub fn lint(scan: &Scan, cfg: &Config) -> Vec<Finding> {
         if let Kind::Egress { host, .. } = &d.kind {
             for m in [
                 validate::host_warning(host),
+                validate::nat64_warning(host),
                 validate::wildcard_private_ip_warning(host),
             ]
             .into_iter()

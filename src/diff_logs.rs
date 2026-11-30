@@ -3,7 +3,7 @@
 //! directives that never matched an event are reported as stale.
 //!
 //! Delivery of these logs is best-effort: *absence of a deny or an allow is not proof*. Filesystem denials are not logged by
-//! OpenShell 0.1.9 (upstream #4270), so only network and L7 HTTP events are handled.
+//! OpenShell 0.1.10 (upstream #4270), so only network and L7 HTTP events are handled.
 
 use crate::config::Config;
 use crate::directive::{Directive, Kind};
@@ -876,7 +876,7 @@ pub fn render_text(rep: &Report) -> String {
         "diff-logs: {} event(s) ({} denied, {} allowed); {} suggestion(s), {} stale directive(s)\n",
         rep.events, rep.denied, rep.allowed, rep.suggestions.len(), rep.stale.len()
     );
-    s.push_str("note: logs are best-effort and lossy; absence of an event is not proof. Filesystem denials are not logged by OpenShell 0.1.9 (#4270).\n");
+    s.push_str("note: logs are best-effort and lossy; absence of an event is not proof. Filesystem denials are not logged by OpenShell 0.1.10 (#4270).\n");
     for g in &rep.suggestions {
         let up = g.kind.to_ascii_uppercase();
         s.push_str(&format!(
@@ -1001,6 +1001,26 @@ garbage line\n";
         let e = parse_logs(t, "x");
         assert_eq!(e.len(), 1);
         assert_eq!(e[0].host, "pypi.org");
+    }
+
+    #[test]
+    fn process_instance_fields_do_not_change_the_binary() {
+        // OpenShell v0.1.10 (ai-openshell/openshell#5251): real pid, start time and parent pid on the actor.
+        let t = concat!(
+            "{\"class_uid\":4001,\"activity_id\":1,\"action_id\":2,\"dst_endpoint\":{\"domain\":\"pypi.org\",\"port\":443},",
+            "\"actor\":{\"process\":{\"name\":\"/usr/bin/curl\",\"pid\":57,\"created_time\":1795000000101,",
+            "\"parent_process\":{\"name\":\"/usr/bin/bash\",\"pid\":42}}}}\n",
+            // no identified binary: `from_bypass` names it `-`, which is not a path
+            "{\"class_uid\":4001,\"activity_id\":1,\"action_id\":2,\"dst_endpoint\":{\"domain\":\"pypi.org\",\"port\":443},",
+            "\"actor\":{\"process\":{\"name\":\"-\",\"pid\":0,\"parent_process\":{\"name\":\"/usr/bin/bash\",\"pid\":42}}}}\n",
+            // gateway audit record naming the resources it changed (#5612): skipped like every class 6003 record
+            "{\"class_uid\":6003,\"activity_id\":3,\"type_uid\":600303,\"action\":\"Allowed\",\"dst_endpoint\":{\"domain\":\"gw\",\"port\":8080},",
+            "\"resources\":[{\"name\":\"log_level\",\"type\":\"setting\",\"data\":{\"value\":\"debug\"}}]}\n",
+        );
+        let ev = parse_logs(t, "x");
+        assert_eq!(ev.len(), 2);
+        assert_eq!(ev[0].binary.as_deref(), Some("/usr/bin/curl"));
+        assert_eq!(ev[1].binary, None);
     }
 
     #[test]
