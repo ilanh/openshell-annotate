@@ -5,8 +5,15 @@
 ignore = [
   # RUSTSEC-2026-0459: libsqlite3-sys 0.37.0 (C SQLite CVE-2026-119375), fixed in >= 0.39.0.
   # https://rustsec.org/advisories/RUSTSEC-2026-0459 - tracked in https://github.com/ilanh/openshell-annotate/issues/76
-  # Transitive and not upgradable from this repo: OpenShell v0.1.7 to v0.1.9 openshell-crypto -> sqlx 0.9.0 -> sqlx-sqlite =0.9.0
+  # Transitive and not upgradable from this repo: OpenShell v0.1.7 to v0.1.10 openshell-crypto -> sqlx 0.9.0 -> sqlx-sqlite =0.9.0
   # (exact pin) -> libsqlite3-sys 0.37.0. openshell-annotate does not use SQLite itself.
   # Remove this entry once an OpenShell release bumps sqlx/libsqlite3-sys and we move the pin to it.
   "RUSTSEC-2026-0459",
+  # RUSTSEC-2026-0600: kube-client 5.0.0 `openssl-tls` also trusts OpenSSL's default CA store, fixed in >= 5.2.0.
+  # https://rustsec.org/advisories/RUSTSEC-2026-0600 - tracked in https://github.com/ilanh/openshell-annotate/issues/114
+  # Transitive and not upgradable from this repo: OpenShell v0.1.10 openshell-crypto requires kube =5.0.0 (exact pin;
+  # v0.1.9 locked kube 0.99, also affected), and kube 5.2.0 needs Rust 1.95. kube is only in Cargo.lock, not in any
+  # build of openshell-annotate (`cargo tree -i kube-client --target all` prints nothing), so cargo-deny does not report it.
+  # Remove this entry once an OpenShell release moves kube to >= 5.2.0 and we move the pin to it.
+  "RUSTSEC-2026-0600",
 ]

@@ -89,9 +89,6 @@ jobs:
           echo "before=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
           echo "pin=$("$TOOLS/openshell-tags.sh" pinned)" >> "$GITHUB_OUTPUT"
 
-      - name: Install Rust
-        run: rustup toolchain install 1.95 --profile minimal --component rustfmt,clippy && rustup default 1.95
-
       - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: |
@@ -117,6 +114,16 @@ jobs:
             git commit -a --signoff -m "chore(deps): track OpenShell $tag on openshell-next" \
               -m "Automated by .github/workflows/openshell-next.yml. Upstream changes: $UPSTREAM/compare/$prev...$tag"
           fi
+
+      # After the merge and the bump: the toolchain is the highest rust-version of openshell-annotate and the pinned
+      # OpenShell crates, so a prerelease that raises its rust-version (v0.1.11-pre.2 needs 1.95) does not fail on a
+      # hard-coded toolchain. The merge and bump steps run `cargo update`/`cargo metadata` with the runner's
+      # preinstalled stable cargo.
+      - name: Install Rust (the version the branch needs)
+        run: |
+          tc=$("$TOOLS/openshell-next.sh" toolchain)
+          echo "Rust $tc (highest rust-version of openshell-annotate and the pinned OpenShell crates)" | tee -a "$GITHUB_STEP_SUMMARY"
+          rustup toolchain install "$tc" --profile minimal --component rustfmt,clippy && rustup default "$tc"
 
       - name: Test (fmt, clippy, test, docs)
         id: test

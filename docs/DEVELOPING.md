@@ -8,10 +8,10 @@ build that downloads crates takes longer.
 
 | Needed for | What |
 |---|---|
-| everything | Git, a C compiler (`build-essential` / Xcode command line tools: the tree-sitter grammars are C), network access to crates.io and github.com (the OpenShell schema crate is a git dependency pinned to the `v0.1.9` tag) |
+| everything | Git, a C compiler (`build-essential` / Xcode command line tools: the tree-sitter grammars are C), network access to crates.io and github.com (the OpenShell schema crate is a git dependency pinned to the `v0.1.10` tag) |
 | build and test | Rust **1.95** or newer through [rustup](https://rustup.rs). CI pins 1.95 |
 | Docker image (optional) | Docker with BuildKit |
-| sandbox flow (optional) | the `openshell` CLI and `openshell-prover` at 0.1.9, a running OpenShell gateway, and Docker (see section 7) |
+| sandbox flow (optional) | the `openshell` CLI and `openshell-prover` at 0.1.10, a running OpenShell gateway, and Docker (see section 7) |
 
 ```
 rustup toolchain install 1.95 --profile minimal --component rustfmt,clippy
@@ -122,7 +122,7 @@ sorts after its own prereleases (`latest`, `latest-stable`, `list`, `pinned`, `n
 ### Tracking the next OpenShell release (`openshell-next`)
 
 `openshell-next` is the one long-lived branch besides `main`. It is `main` plus the OpenShell pin moved to the newest
-upstream tag, prereleases included (for example `v0.1.10-pre.3` while `main` is on `v0.1.9`), plus any fix that only
+upstream tag, prereleases included (for example `v0.1.11-pre.2` while `main` is on `v0.1.10`), plus any fix that only
 makes sense on that version, such as the Rust 1.95 toolchain that OpenShell v0.1.11-pre.2 requires (main stays on 1.94
 until a stable OpenShell release needs more). It exists so the next OpenShell is integrated, and its breakage fixed, before it ships as
 stable. A draft pull request `openshell-next` → `main` and an issue labelled `openshell-next` track it; the issue gets a
@@ -135,11 +135,15 @@ false`), so a delayed early run is not cancelled when the later one starts; the 
 comment) if the pin is unchanged and everything already passed. Dispatch it by hand when you need a bump now. It:
 
 1. checks out `openshell-next` (recreating it from `main` if it was deleted) and merges `origin/main` into it with a
-   signed-off merge commit. If both sides changed the pin it keeps the newer tag; any other conflict stops the run
-   without pushing and is reported on the issue for a human to resolve;
+   signed-off merge commit. If both sides changed the pin it keeps the newer tag (and the branch's `rust-version` when
+   it is higher than main's); any other conflict stops the run without pushing and is reported on the issue for a
+   human to resolve;
 2. moves the pin when upstream has a newer tag (`scripts/openshell-next.sh update`) and commits it as
    `github-actions[bot]` with a `Signed-off-by` line;
-3. runs `cargo fmt --check`, clippy, `cargo test --locked` and `scripts/gen-docs.sh --check` in the same job;
+3. installs the Rust version the branch needs, the highest `rust-version` of openshell-annotate and the pinned
+   OpenShell crates (`scripts/openshell-next.sh toolchain`; v0.1.11-pre.2 needs 1.95), and runs `cargo fmt --check`,
+   clippy, `cargo test --locked` and `scripts/gen-docs.sh --check` in the same job. The dispatched `ci.yml` uses the
+   toolchain the branch's own `ci.yml` pins;
 4. pushes the branch, even when the tests fail (the branch mirrors upstream; the fix is made on top), then dispatches
    `ci.yml` on it, because a push with `GITHUB_TOKEN` starts no `push` workflow. The dispatched run publishes its result
    as the commit statuses `CI (dispatched) / check` and `CI (dispatched) / audit`, which is what the tracking PR shows.
@@ -228,7 +232,7 @@ openshell-annotate diff-logs path/to/sandbox.log --write  # inserts directives a
                                                           # otherwise writes openshell/observed-egress.sh (scanned like any source: review or delete it)
 ```
 
-Sample logs for both formats are in `tests/fixtures/logs/`. Filesystem denials are not logged by OpenShell 0.1.9, so
+Sample logs for both formats are in `tests/fixtures/logs/`. Filesystem denials are not logged by OpenShell 0.1.10, so
 `diff-logs` only sees network and L7 events. It reads no sandbox attribution fields, so OpenShell v0.1.8 moving
 `container.uid`/`container.name` to `device.container.*` (ai-openshell/openshell#5048) needs no change; the OCSF fixture
 is real v0.1.7 output.
@@ -236,6 +240,16 @@ is real v0.1.7 output.
 `diff-logs` reads only network (4001) and HTTP (4002) activity. Gateway API Activity records (class 6003) are
 skipped, so OpenShell v0.1.9 reporting write-method authorization denials as Create/Update/Delete instead of Other
 (`type_uid` 600399, ai-openshell/openshell#5606) needs no change; a unit test covers both shapes.
+
+OpenShell v0.1.10 names the real process on network and HTTP records (`actor.process.pid`, `created_time` and
+`parent_process.pid`, ai-openshell/openshell#5251) instead of pid 0, and gateway audit records list the resources a
+change touched, with `resources[].data` (ai-openshell/openshell#5612). `diff-logs` takes the binary from
+`actor.process.file.path` or `actor.process.name` only (never the parent) and skips class 6003, so neither needs a
+change; `tests/fixtures/logs/ocsf-0.1.10.jsonl` (hand-written in the v0.1.10 shape) and a unit test cover both. The
+Chrono-to-Jiff timestamp change (ai-openshell/openshell#5763) and the `ForwardTcp` OCSF event
+(ai-openshell/openshell#5944) are not in v0.1.10. On Kubernetes nodes with a kernel older than 6.4, v0.1.10 sandboxes
+cannot open outbound connections at all and log no `NET:*` events (ai-openshell/openshell#6069, open), so a sandbox
+flow there produces no logs for `diff-logs`.
 
 ## 6. Docker image
 
@@ -260,7 +274,7 @@ scripts/flow.sh /path/to/project --diff-logs sandbox.log          # + diff-logs 
 scripts/flow.sh /path/to/project --image my-image:tag --run-seconds 30 --exercise exercise.js -- sleep 600
 ```
 
-It needs `openshell` and `openshell-prover` 0.1.9 on PATH and a connected gateway (`openshell status` shows `Connected`), and
+It needs `openshell` and `openshell-prover` 0.1.10 on PATH and a connected gateway (`openshell status` shows `Connected`), and
 `OPENSHELL_ANNOTATE=/path/to/binary` if the binary is not on PATH. The image's interpreter paths must be real executables
 (not symlinks) and match `[languages]` in `openshell-annotate.toml`, because OpenShell matches the resolved binary path.
 A bare `sleep` workload produces no traffic and so no events: drive the sandbox with `--exercise FILE.js` (run with `node -e`),
@@ -306,4 +320,4 @@ public repo or a paid plan). `.github/rulesets/protect-openshell-next.json` bloc
 | `docs are stale` | run `scripts/gen-docs.sh` and commit `docs/` |
 | `docs/GITHUB_ACTIONS.md is out of date with actions/*/action.yml` | run `scripts/gen-actions-docs.sh` and commit it; add a `BEGIN/END actions-docs <name>` section for a new action |
 | sandbox probes get `403` from `api.github.com` | unauthenticated GitHub API rate limit (60 requests per hour per IP), not a policy decision; wait for the reset or use another host |
-| `openshell-prover: not found` in `flow.sh` | install the OpenShell 0.1.9 tools; the static commands (`scan`, `generate`, `lint`, `drift`, `diff-logs`) do not need them |
+| `openshell-prover: not found` in `flow.sh` | install the OpenShell 0.1.10 tools; the static commands (`scan`, `generate`, `lint`, `drift`, `diff-logs`) do not need them |
