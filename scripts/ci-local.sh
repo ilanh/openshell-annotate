@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Run the same checks as .github/workflows/ci.yml (the `check` job) locally.
 #   scripts/ci-local.sh            # fmt, clippy, test, docs checks
-#   TOOLCHAIN=1.94 scripts/ci-local.sh   # pin the toolchain CI uses (needs `rustup toolchain install 1.94`)
+#   TOOLCHAIN=1.95 scripts/ci-local.sh   # pin the toolchain CI uses (needs `rustup toolchain install 1.95`)
 set -euo pipefail
 cd "$(dirname "$0")/.."
 TC="${TOOLCHAIN:+ +$TOOLCHAIN}"
