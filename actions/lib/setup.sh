@@ -75,8 +75,8 @@ case "${1:-}" in
     [ -f "$repo_dir/Cargo.toml" ] || { echo "::error::version=source needs the action sources (no Cargo.toml in $repo_dir)"; exit 1; }
     cd "$repo_dir"
     if ! command -v cargo >/dev/null 2>&1; then
-      rustup toolchain install 1.94 --profile minimal
-      rustup default 1.94
+      rustup toolchain install 1.95 --profile minimal
+      rustup default 1.95
     fi
     cargo build --release --locked --target-dir "$repo_dir/target"
     install -m 0755 "$repo_dir/target/release/openshell-annotate" "${INSTALL_DIR:?}/openshell-annotate"

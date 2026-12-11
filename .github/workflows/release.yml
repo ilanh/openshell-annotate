@@ -94,8 +94,8 @@ jobs:
         env:
           TARGET: ${{ matrix.target }}
         run: |
-          rustup toolchain install 1.94 --profile minimal --target "$TARGET"
-          rustup default 1.94
+          rustup toolchain install 1.95 --profile minimal --target "$TARGET"
+          rustup default 1.95
       - name: Build
         env:
           TARGET: ${{ matrix.target }}

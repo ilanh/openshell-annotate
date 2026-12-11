@@ -9,12 +9,12 @@ build that downloads crates takes longer.
 | Needed for | What |
 |---|---|
 | everything | Git, a C compiler (`build-essential` / Xcode command line tools: the tree-sitter grammars are C), network access to crates.io and github.com (the OpenShell schema crate is a git dependency pinned to the `v0.1.10` tag) |
-| build and test | Rust **1.94** or newer through [rustup](https://rustup.rs). CI pins 1.94 |
+| build and test | Rust **1.95** or newer through [rustup](https://rustup.rs). CI pins 1.95 |
 | Docker image (optional) | Docker with BuildKit |
 | sandbox flow (optional) | the `openshell` CLI and `openshell-prover` at 0.1.10, a running OpenShell gateway, and Docker (see section 7) |
 
 ```
-rustup toolchain install 1.94 --profile minimal --component rustfmt,clippy
+rustup toolchain install 1.95 --profile minimal --component rustfmt,clippy
 . "$HOME/.cargo/env"          # puts cargo on PATH in this shell (non-login shells such as ssh commands do not load it)
 ```
 
@@ -22,9 +22,9 @@ rustup toolchain install 1.94 --profile minimal --component rustfmt,clippy
 
 ```
 git clone https://github.com/<owner>/openshell-annotate && cd openshell-annotate
-cargo +1.94 build --release --locked        # about 20 s warm; binary: target/release/openshell-annotate
+cargo +1.95 build --release --locked        # about 20 s warm; binary: target/release/openshell-annotate
 target/release/openshell-annotate --version  # openshell-annotate 0.1.0
-cargo +1.94 install --path . --locked        # optional: installs into ~/.cargo/bin (use --root DIR to install elsewhere)
+cargo +1.95 install --path . --locked        # optional: installs into ~/.cargo/bin (use --root DIR to install elsewhere)
 ```
 
 `--locked` makes cargo use the committed `Cargo.lock`, which is what CI does.
@@ -52,7 +52,7 @@ CI (`.github/workflows/ci.yml`) runs `cargo fmt --check`, `cargo clippy --all-ta
 `cargo test --locked`, `scripts/gen-docs.sh --check` and `scripts/gen-actions-docs.sh --check`, plus `cargo audit`. All but the audit are one command:
 
 ```
-TOOLCHAIN=1.94 scripts/ci-local.sh     # pinned like CI; omit TOOLCHAIN to use your default toolchain
+TOOLCHAIN=1.95 scripts/ci-local.sh     # pinned like CI; omit TOOLCHAIN to use your default toolchain
 ```
 
 Expected last line: `ci-local: all checks passed`. Optional audit: `cargo install cargo-audit --locked && cargo audit`.
@@ -84,8 +84,8 @@ OpenShell moved from `NVIDIA/OpenShell` to `ai-openshell/openshell` in November 
 URL redirects, but `Cargo.toml`, `deny.toml` (`allow-git`) and the scripts use the new one, so `cargo deny` rejects a
 lock file that still resolves from `NVIDIA/OpenShell` and `scripts/verify-openshell-pin.sh` finds no pin in it.
 
-Clippy gains new lints with every Rust release. If it fails on a newer toolchain but passes on 1.94, fix the lint in a
-separate commit (CI will keep using 1.94 until the pin is bumped on purpose in `ci.yml`, `Dockerfile` and `Cargo.toml`).
+Clippy gains new lints with every Rust release. If it fails on a newer toolchain but passes on 1.95, fix the lint in a
+separate commit (CI will keep using 1.95 until the pin is bumped on purpose in `ci.yml`, `Dockerfile` and `Cargo.toml`).
 
 `docs/CLI.md` and `docs/DIRECTIVES.md` are generated from the code. After changing a flag, directive or attribute run
 `scripts/gen-docs.sh` and commit the result; `scripts/gen-docs.sh --check` (and `cargo test`) fail when they are stale.
@@ -123,7 +123,8 @@ sorts after its own prereleases (`latest`, `latest-stable`, `list`, `pinned`, `n
 
 `openshell-next` is the one long-lived branch besides `main`. It is `main` plus the OpenShell pin moved to the newest
 upstream tag, prereleases included (for example `v0.1.11-pre.2` while `main` is on `v0.1.10`), plus any fix that only
-makes sense on that version. It exists so the next OpenShell is integrated, and its breakage fixed, before it ships as
+makes sense on that version, such as the Rust 1.95 toolchain that OpenShell v0.1.11-pre.2 requires (main stays on 1.94
+until a stable OpenShell release needs more). It exists so the next OpenShell is integrated, and its breakage fixed, before it ships as
 stable. A draft pull request `openshell-next` → `main` and an issue labelled `openshell-next` track it; the issue gets a
 comment for every new upstream tag.
 
@@ -170,7 +171,7 @@ scripts/openshell-next.sh sync              # merge origin/main (what the workfl
 scripts/openshell-next.sh update            # move the pin if upstream has a newer tag (edits files only)
 scripts/openshell-next.sh bump v0.1.8-pre.3 # or pin an exact tag
 OPENSHELL_ANNOTATE_ROOT=../other-checkout scripts/openshell-next.sh update  # work on another checkout
-TOOLCHAIN=1.94 scripts/ci-local.sh
+TOOLCHAIN=1.95 scripts/ci-local.sh
 ```
 
 Fixes for breakage on the new OpenShell go in a `fix/<name>` branch off `openshell-next` with a PR into
@@ -291,7 +292,7 @@ The one long-lived branch is `openshell-next`, which the `openshell-next` workfl
 ```
 git switch main && git pull --ff-only
 git switch -c feat/short-name                  # or fix/..., docs/..., chore/...
-# edit, add a test, then run: TOOLCHAIN=1.94 scripts/ci-local.sh
+# edit, add a test, then run: TOOLCHAIN=1.95 scripts/ci-local.sh
 git commit -s -m "feat: what and why"          # -s adds the DCO Signed-off-by line (required)
 git push -u origin feat/short-name             # CI runs on every push to a pull request
 gh pr create --fill                            # open the PR into main
@@ -315,7 +316,7 @@ public repo or a paid plan). `.github/rulesets/protect-openshell-next.json` bloc
 |---|---|
 | `cargo: command not found` over ssh or in cron | rustup's `~/.cargo/bin` is only on PATH in login shells: run `. "$HOME/.cargo/env"` first |
 | `error: failed to select a version` / git fetch of `OpenShell` fails | the schema crate comes from github.com; check network or proxy; `--locked` needs the tag commit recorded in `Cargo.lock` |
-| clippy errors that CI does not show | newer toolchain; run with `TOOLCHAIN=1.94` or fix the new lint |
+| clippy errors that CI does not show | newer toolchain; run with `TOOLCHAIN=1.95` or fix the new lint |
 | `docs are stale` | run `scripts/gen-docs.sh` and commit `docs/` |
 | `docs/GITHUB_ACTIONS.md is out of date with actions/*/action.yml` | run `scripts/gen-actions-docs.sh` and commit it; add a `BEGIN/END actions-docs <name>` section for a new action |
 | sandbox probes get `403` from `api.github.com` | unauthenticated GitHub API rate limit (60 requests per hour per IP), not a policy decision; wait for the reset or use another host |
