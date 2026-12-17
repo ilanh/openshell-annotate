@@ -1302,9 +1302,9 @@ dependencies = [
 
 [[package]]
 name = "hyper"
-version = "1.12.0"
+version = "1.13.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2c3e324da4c95177d6291d4c8730197c0d1822f8a9766814a4a44fa5ab797c9c"
+checksum = "0b4103e2402359816f712c8d94e2258d6a1af36030e67bdec27448b22526eb0c"
 dependencies = [
  "atomic-waker",
  "bytes",
@@ -2177,7 +2177,7 @@ dependencies = [
 [[package]]
 name = "openshell-core"
 version = "0.0.0"
-source = "git+https://github.com/ai-openshell/openshell?tag=v0.1.14-pre.2#a1efbb3839b857683b4602704b532e02757537a5"
+source = "git+https://github.com/ai-openshell/openshell?tag=v0.1.14-pre.3#8638f2aa25a552b701ce9ad318fdc20b473a9c03"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
@@ -2215,7 +2215,7 @@ dependencies = [
 [[package]]
 name = "openshell-crypto"
 version = "0.0.0"
-source = "git+https://github.com/ai-openshell/openshell?tag=v0.1.14-pre.2#a1efbb3839b857683b4602704b532e02757537a5"
+source = "git+https://github.com/ai-openshell/openshell?tag=v0.1.14-pre.3#8638f2aa25a552b701ce9ad318fdc20b473a9c03"
 dependencies = [
  "aws-lc-rs",
  "jsonwebtoken",
@@ -2233,7 +2233,7 @@ dependencies = [
 [[package]]
 name = "openshell-extension-core"
 version = "0.0.0"
-source = "git+https://github.com/ai-openshell/openshell?tag=v0.1.14-pre.2#a1efbb3839b857683b4602704b532e02757537a5"
+source = "git+https://github.com/ai-openshell/openshell?tag=v0.1.14-pre.3#8638f2aa25a552b701ce9ad318fdc20b473a9c03"
 dependencies = [
  "h2",
  "hyper",
@@ -2248,7 +2248,7 @@ dependencies = [
 [[package]]
 name = "openshell-policy"
 version = "0.0.0"
-source = "git+https://github.com/ai-openshell/openshell?tag=v0.1.14-pre.2#a1efbb3839b857683b4602704b532e02757537a5"
+source = "git+https://github.com/ai-openshell/openshell?tag=v0.1.14-pre.3#8638f2aa25a552b701ce9ad318fdc20b473a9c03"
 dependencies = [
  "hickory-proto",
  "miette",
@@ -2263,7 +2263,7 @@ dependencies = [
 [[package]]
 name = "openshell-policy-schema"
 version = "0.0.0"
-source = "git+https://github.com/ai-openshell/openshell?tag=v0.1.14-pre.2#a1efbb3839b857683b4602704b532e02757537a5"
+source = "git+https://github.com/ai-openshell/openshell?tag=v0.1.14-pre.3#8638f2aa25a552b701ce9ad318fdc20b473a9c03"
 dependencies = [
  "miette",
  "noyalib",
@@ -2276,7 +2276,7 @@ dependencies = [
 [[package]]
 name = "openshell-spiffe"
 version = "0.0.0"
-source = "git+https://github.com/ai-openshell/openshell?tag=v0.1.14-pre.2#a1efbb3839b857683b4602704b532e02757537a5"
+source = "git+https://github.com/ai-openshell/openshell?tag=v0.1.14-pre.3#8638f2aa25a552b701ce9ad318fdc20b473a9c03"
 dependencies = [
  "base64 0.22.1",
  "serde",
