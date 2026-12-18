@@ -105,9 +105,12 @@ scripts/upstream-compat.sh main             # OpenShell HEAD
 scripts/upstream-compat.sh v0.1.7-pre.3     # any tag, branch or commit SHA
 ```
 
-It builds a throwaway copy with both crates repointed to the resolved commit, then runs `cargo build --all-targets`,
+It builds a throwaway copy with both crates repointed to the resolved commit, then installs the Rust version that tree
+needs (the highest `rust-version` of openshell-annotate and the repointed OpenShell crates, via
+`scripts/openshell-next.sh toolchain`; OpenShell v0.1.11-pre.2 needs 1.95), then runs `cargo build --all-targets`,
 `cargo test` and the docs check, and prints `upstream-compat: <target> @ <sha>: compatible|BROKEN` (exit 1 when broken).
-Set `CARGO_TARGET_DIR` to reuse a build cache.
+`scripts/upstream-compat.sh toolchain <target>` only prepares that tree and prints the toolchain. Set `CARGO_TARGET_DIR`
+to reuse a build cache.
 
 `.github/workflows/upstream-compat.yml` runs `latest-release`, `latest-prerelease` and `main` weekly (Mondays 05:00 UTC),
 on manual dispatch, on every push to `main` (except docs-only changes), and on pull requests that touch `Cargo.toml`,

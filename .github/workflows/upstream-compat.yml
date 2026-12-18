@@ -50,8 +50,14 @@ jobs:
         target: [latest-release, latest-prerelease, main]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Install Rust
-        run: rustup toolchain install 1.94 --profile minimal && rustup default 1.94
+      # Repointing runs in scripts/upstream-compat.sh; rustc must match the upstream ref (prerelease may need newer
+      # than main's pin). resolve + prepare use the runner's preinstalled cargo; then install what openshell-next.sh
+      # toolchain reports for the throwaway tree (same helper as .github/workflows/openshell-next.yml, #119).
+      - name: Install Rust (the version the upstream ref needs)
+        run: |
+          tc=$(scripts/upstream-compat.sh toolchain "${{ matrix.target }}")
+          echo "Rust $tc (highest rust-version of openshell-annotate and the repointed OpenShell crates)" | tee -a "$GITHUB_STEP_SUMMARY"
+          rustup toolchain install "$tc" --profile minimal && rustup default "$tc"
       - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: |
@@ -64,6 +70,8 @@ jobs:
         id: compat
         env:
           UPSTREAM_COMPAT_LOG: ${{ runner.temp }}/upstream-compat.log
+          # Reuse the tree prepared for the Install Rust step (same target and upstream SHA).
+          UPSTREAM_COMPAT_REUSE_PREPARED: 1
         run: scripts/upstream-compat.sh "${{ matrix.target }}"
       - name: Report failure in the upstream-compat issue
         if: failure() && github.event_name == 'schedule'
