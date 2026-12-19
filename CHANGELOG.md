@@ -5,6 +5,7 @@ version section and adds the squash-merged PR titles since the previous tag. Ver
 
 ## [Unreleased]
 
+- ci(upstream-compat): the workflow installs the Rust version each upstream target needs (`scripts/upstream-compat.sh toolchain` + `scripts/openshell-next.sh toolchain` on the repointed throwaway tree) instead of a hard-coded 1.94, so jobs against OpenShell v0.1.11-pre.x (Rust 1.95) do not fail before build (#121, same approach as #119)
 - chore(deps): update `Cargo.lock` to fix the failing `audit` and `cargo-deny` checks: `serde_json` 1.0.154 -> 1.0.157 (RUSTSEC-2026-0649, RUSTSEC-2026-0650, RUSTSEC-2026-0659), yanked `serde`, `serde_core` and `serde_derive` 1.0.229 -> 1.0.230, and yanked `pin-project-lite` 0.2.17 -> 0.2.19 (#122)
 - ci(openshell-next): the tracking job installs the Rust version the branch needs, the highest `rust-version` of openshell-annotate and the pinned OpenShell crates (new `scripts/openshell-next.sh toolchain`), instead of a hard-coded 1.94, so OpenShell v0.1.11-pre.2 (Rust 1.95) builds; `sync` keeps the branch's higher `rust-version` when it resolves a pin conflict from main's `Cargo.toml` (#118)
 - chore(deps): build against OpenShell v0.1.10 (`openshell-policy-schema`, `openshell-policy`, commit 152c59d); docs, generated policy headers and the `diff-logs`/`--image` notes now name v0.1.10. v0.1.10 still declares `rust-version = "1.94"`, so main stays on Rust 1.94 (#113)
