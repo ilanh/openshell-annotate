@@ -13,7 +13,7 @@ troubleshooting.
   `openshell-annotate generate -o openshell/policy.yaml --providers-out openshell/providers.json`.
   See the [README](../README.md) and [DIRECTIVES.md](DIRECTIVES.md).
 - A GitHub-hosted `ubuntu-*` or `macos-*` runner (linux or darwin, x86_64 or arm64). Self-hosted runners need `bash`,
-  `curl` and `jq`, and `cargo` 1.94+ (or `rustup`) for `version: source`.
+  `curl` and `jq`, and `cargo` 1.95+ (or `rustup`) for `version: source`.
 - Workflow permissions `contents: read`. The actions need no secrets.
 - Optional: the GitHub CLI on the runner for `verify-attestation: "true"` (preinstalled on GitHub-hosted runners).
 
@@ -121,7 +121,7 @@ builds from source.
 
 | Input | Required | Default | Description |
 | --- | --- | --- | --- |
-| `version` | no | `v0.1.0-rc.3` | Release tag to install (e.g. v0.1.0-rc.3), `latest` (newest stable release only), or `source` to build the openshell-annotate sources at the action's own ref with cargo (Rust 1.94+). |
+| `version` | no | `v0.1.0-rc.3` | Release tag to install (e.g. v0.1.0-rc.3), `latest` (newest stable release only), or `source` to build the openshell-annotate sources at the action's own ref with cargo (Rust 1.95+). |
 | `install-dir` | no | _(empty)_ | Directory for the openshell-annotate binary (added to PATH); empty means `$RUNNER_TOOL_CACHE/openshell-annotate`. |
 | `verify-attestation` | no | `false` | Run `gh attestation verify` after download (needs GitHub CLI + contents:read). |
 | `cache` | no | `true` | Cache the installed binary between runs (keyed on OS, arch and the resolved release tag, so `latest` picks up new releases; not used for `source`). |
@@ -332,7 +332,7 @@ uploads it as `playground-policy` and builds the sandbox image.
 | `Can't find 'action.yml', 'action.yaml' or 'Dockerfile' under '…/actions/setup'` when using `check` | `check@v0.1.0-rc.3` and older nest `uses: ./actions/...`, which resolves against your repository ([#65](https://github.com/ilanh/openshell-annotate/issues/65)). Use `setup` + `drift` + `lint` at that tag, or a ref that includes [#66](https://github.com/ilanh/openshell-annotate/pull/66). |
 | `could not resolve the latest release (is there a stable release yet? use --version)` | `version: latest` only finds stable releases and there are none yet. Pin a tag such as `v0.1.0-rc.3`. |
 | `latest` keeps installing an old release | Fixed in [#77](https://github.com/ilanh/openshell-annotate/issues/77): `setup` and `check` resolve `latest` to a release tag before the cache step and key the cache on it. With an action ref older than that fix the key contains the literal `latest`; set `cache: "false"` on `setup`, or pin a tag. |
-| Source build fails with a Rust version or edition error | `version: source` uses the runner's `cargo` when present and needs Rust 1.94+; otherwise it installs 1.94 with `rustup`. Update the toolchain on self-hosted runners. |
+| Source build fails with a Rust version or edition error | `version: source` uses the runner's `cargo` when present and needs Rust 1.95+; otherwise it installs 1.95 with `rustup`. Update the toolchain on self-hosted runners. |
 | `install.sh failed (attempt N/5)` or download errors | Release downloads retry with backoff (and `curl` retries each request). If all attempts fail, GitHub was unavailable; re-run the failed jobs. |
 | `lint-report.sh requires jq` or an empty drift summary | Install `jq` on self-hosted runners. |
 | `Policy drift detected` | Regenerate locally (`openshell-annotate generate -o openshell/policy.yaml`, plus `--providers-out` if you use providers), review and commit. |

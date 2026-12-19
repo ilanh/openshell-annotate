@@ -8,7 +8,7 @@ inputs:
   version:
     description: >
       Release tag to install (e.g. v0.1.0-rc.3), `latest` (newest stable release only), or `source` to build
-      the openshell-annotate sources at the action's own ref with cargo (Rust 1.94+).
+      the openshell-annotate sources at the action's own ref with cargo (Rust 1.95+).
     required: false
     default: v0.1.0-rc.3
   install-dir:

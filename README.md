@@ -8,7 +8,7 @@ un-annotated calls, and gates CI on drift.
 > **Independent community project.** openshell-annotate is not affiliated with, endorsed by, or sponsored by
 > NVIDIA. It uses NVIDIA OpenShell's public policy schema crate (Apache-2.0) to validate what it generates.
 
-Early pre-release **v0.1.0-rc.3** (targets OpenShell policy schema v1, `openshell-policy-schema` @ v0.1.10).
+Early pre-release **v0.1.0-rc.3** (targets OpenShell policy schema v1, `openshell-policy-schema` @ v0.1.13).
 Licensed under Apache-2.0.
 
 ## Try it in two minutes
@@ -61,7 +61,7 @@ docker run --rm ghcr.io/ilanh/openshell-annotate:0.1.0-rc.3 --version
 Pin `--version` to a release tag until a stable SemVer release exists (`version: latest` in CI behaves the same way).
 
 **Not on [crates.io](https://crates.io/).** The crate sets `publish = false` and depends on NVIDIA OpenShell crates via
-git tags, so `cargo install openshell-annotate` from crates.io will not work. Install a tagged checkout instead (Rust 1.94+,
+git tags, so `cargo install openshell-annotate` from crates.io will not work. Install a tagged checkout instead (Rust 1.95+,
 a C compiler for tree-sitter):
 
 ```
