@@ -59,7 +59,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Install Rust
-        run: rustup toolchain install 1.94 --profile minimal && rustup default 1.94
+        run: rustup toolchain install 1.95 --profile minimal && rustup default 1.95
       - name: Install cargo-deny (pinned, sha256)
         run: scripts/ci-tools.sh install cargo-deny --dir "$RUNNER_TEMP/bin"
       - name: cargo deny check

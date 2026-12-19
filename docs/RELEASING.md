@@ -88,6 +88,8 @@ replace it.
 
 Never promote a prerelease pin to `main`: stable openshell-annotate releases build against stable OpenShell only.
 
+Since 2026-12-19 `main` follows the newest stable OpenShell release: `.github/workflows/follow-upstream.yml` opens a bump pull request against `main` when a newer stable release exists (see docs/DEVELOPING.md, "Following upstream releases"). Promoting `openshell-next` is still possible, but when a bump pull request for the same stable tag is already open, finish that one (add the version notes from step 2) instead of opening a second.
+
 ## Installing
 
 ```
@@ -132,6 +134,6 @@ scripts/smoke.sh target/release/openshell-annotate
 scripts/package.sh v0.2.0 x86_64-unknown-linux-gnu target/release/openshell-annotate dist
 ```
 
-The release targets are built on GitHub's runners with Rust 1.94: on Ubuntu with `musl-tools` and
+The release targets are built on GitHub's runners with Rust 1.95: on Ubuntu with `musl-tools` and
 `CC_<target>=musl-gcc` for the static Linux binaries (the tree-sitter grammars are C), and with the stock toolchain on macOS.
 The workflow passes `--remap-path-prefix` so no build paths end up in the binary.

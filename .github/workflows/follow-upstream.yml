@@ -1,0 +1,192 @@
+name: Follow upstream releases
+
+# Keeps main on NVIDIA OpenShell's newest stable release (Ilan, 2026-12-19: stop pinning, follow NVIDIA's releases).
+# Daily (05:43 UTC, plus 08:43 UTC as a backup for delayed or dropped runs) and on manual dispatch:
+#   1. find the newest stable ai-openshell/openshell tag (scripts/openshell-tags.sh latest-stable);
+#   2. when it is newer than main's pin, move the pin (exact tag in Cargo.toml, commit in Cargo.lock) and raise the Rust
+#      toolchain when the new release needs it (scripts/follow-upstream.sh bump stable);
+#   3. build and test the result, then push the branch chore/follow-upstream-<tag> and open ONE pull request against
+#      main. The pull request is never merged automatically: Ilan approves every merge.
+# No duplicates: the branch name carries the tag, so a tag that already has a branch or a pull request (open, merged or
+# closed) is not proposed again. When a newer stable release appears while an older bump pull request is still open,
+# that pull request gets one comment pointing at the newer one.
+# openshell-next follows the newest tag, prereleases included, through .github/workflows/openshell-next.yml.
+# Local equivalent: scripts/follow-upstream.sh bump stable
+
+on:
+  schedule:
+    - cron: "43 5 * * *" # daily 05:43 UTC
+    - cron: "43 8 * * *" # daily 08:43 UTC; backup
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Stable OpenShell tag to propose (default: the newest stable release). Applied only when newer than main's pin."
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+concurrency:
+  group: follow-upstream
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+  UPSTREAM: https://github.com/ai-openshell/openshell
+  LABEL: follow-upstream
+
+jobs:
+  propose:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: write # push the bump branch (never main)
+      pull-requests: write # open the bump pull request
+      issues: write # label, and the comment on an older open bump pull request
+      actions: write # dispatch CI and Security on the bump branch
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Find the stable release main should follow
+        id: plan
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          WANT: ${{ inputs.tag }}
+        run: |
+          scripts/follow-upstream.sh bump stable "$WANT" 2>&1 | tee "$RUNNER_TEMP/bump.log"
+          tag=$(sed -n 's/^tag=//p' "$RUNNER_TEMP/bump.log")
+          changed=$(sed -n 's/^changed=//p' "$RUNNER_TEMP/bump.log")
+          rust_changed=$(sed -n 's/^rust_changed=//p' "$RUNNER_TEMP/bump.log")
+          branch="chore/follow-upstream-$tag"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "branch=$branch" >> "$GITHUB_OUTPUT"
+          propose=false
+          if [ "$changed" = true ] || [ "$rust_changed" = true ]; then
+            if git ls-remote --exit-code --heads origin "$branch" >/dev/null; then
+              echo "$branch already exists: $tag was proposed before"
+            elif [ -n "$(gh pr list --head "$branch" --state all --json number --jq '.[0].number // empty')" ]; then
+              echo "a pull request from $branch exists (open, merged or closed): $tag was proposed before"
+            else
+              propose=true
+            fi
+          else
+            echo "main already builds against $tag"
+          fi
+          echo "propose=$propose" >> "$GITHUB_OUTPUT"
+          git diff --stat
+
+      - name: Install Rust (the version the bump needs)
+        if: steps.plan.outputs.propose == 'true'
+        run: |
+          tc=$(scripts/openshell-next.sh toolchain)
+          echo "Rust $tc" | tee -a "$GITHUB_STEP_SUMMARY"
+          rustup toolchain install "$tc" --profile minimal --component rustfmt,clippy && rustup default "$tc"
+
+      - name: Build and test the bump
+        if: steps.plan.outputs.propose == 'true'
+        id: test
+        run: |
+          set +e
+          {
+            cargo fmt --check &&
+              cargo clippy --all-targets --locked -- -D warnings &&
+              cargo test --locked &&
+              cargo test --locked --test gateway_policies &&
+              scripts/gen-docs.sh --check &&
+              scripts/verify-openshell-pin.sh
+          } 2>&1 | tee "$RUNNER_TEMP/test.log"
+          echo "status=${PIPESTATUS[0]}" >> "$GITHUB_OUTPUT"
+          exit 0
+
+      - name: Push the bump branch and open the pull request
+        if: steps.plan.outputs.propose == 'true'
+        id: pr
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.plan.outputs.tag }}
+          BRANCH: ${{ steps.plan.outputs.branch }}
+          TEST_STATUS: ${{ steps.test.outputs.status }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          prev=$(sed -n 's/^previous=//p' "$RUNNER_TEMP/bump.log")
+          rust_prev=$(sed -n 's/^rust_previous=//p' "$RUNNER_TEMP/bump.log")
+          rust=$(sed -n 's/^rust=//p' "$RUNNER_TEMP/bump.log")
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -b "$BRANCH"
+          git commit -a --signoff -m "chore(deps): build against OpenShell $TAG" \
+            -m "Automated by .github/workflows/follow-upstream.yml: main follows the newest stable OpenShell release. Upstream changes: $UPSTREAM/compare/$prev...$TAG"
+          git push origin "HEAD:refs/heads/$BRANCH"
+          gh label create "$LABEL" --color 1D76DB --description "Automated OpenShell bump that follows upstream releases" 2>/dev/null || true
+          stale=$(scripts/follow-upstream.sh versions | grep -v ":$TAG$" || true)
+          {
+            echo "Automated bump so that \`main\` follows NVIDIA OpenShell's newest stable release."
+            echo
+            echo "| | |"
+            echo "|---|---|"
+            echo "| OpenShell pin | \`$prev\` → \`$TAG\` |"
+            echo "| Upstream | [release]($UPSTREAM/releases/tag/$TAG) · [changes]($UPSTREAM/compare/$prev...$TAG) |"
+            if [ "$rust_prev" != "$rust" ]; then echo "| Rust toolchain | \`$rust_prev\` → \`$rust\` (required by $TAG) |"; else echo "| Rust toolchain | \`$rust\` (unchanged) |"; fi
+            if [ "$TEST_STATUS" = 0 ]; then echo "| Build and tests on this branch | ✅ passed |"; else echo "| Build and tests on this branch | ❌ failed (see below) |"; fi
+            echo "| Run | $RUN_URL |"
+            echo
+            echo "This pull request is **never merged automatically**; merge it only after review and approval."
+            echo
+            echo "Before merging, review the upstream changes and update what names the old version: behaviour notes in the"
+            echo "README and docs, generated policy headers, goldens (\`UPDATE_GOLDEN=1 cargo test\`), and add a CHANGELOG line"
+            echo "under \`## [Unreleased]\`. See docs/DEVELOPING.md (\"Following upstream releases\")."
+            if [ -n "$stale" ]; then
+              echo
+              echo "Still naming a different version:"
+              echo '```'
+              echo "$stale"
+              echo '```'
+            fi
+            if [ "$TEST_STATUS" != 0 ]; then
+              echo
+              echo "Last lines of the test log:"
+              echo '```'
+              tail -n 40 "$RUNNER_TEMP/test.log" 2>/dev/null || echo "(no log captured)"
+              echo '```'
+            fi
+            echo
+            echo "The \`pull_request\` checks for this commit wait for **Approve workflows to run** (GitHub holds runs caused by"
+            echo "\`GITHUB_TOKEN\`); CI and Security were dispatched on the branch instead."
+          } > "$RUNNER_TEMP/pr.md"
+          if url=$(gh pr create --base main --head "$BRANCH" --label "$LABEL" \
+              --title "chore(deps): build against OpenShell $TAG" --body-file "$RUNNER_TEMP/pr.md" 2>"$RUNNER_TEMP/pr.err"); then
+            echo "url=$url" >> "$GITHUB_OUTPUT"
+            echo "opened $url" | tee -a "$GITHUB_STEP_SUMMARY"
+          else
+            cat "$RUNNER_TEMP/pr.err"
+            echo "could not open the pull request; the branch $BRANCH is pushed" | tee -a "$GITHUB_STEP_SUMMARY"
+            echo "failed=true" >> "$GITHUB_OUTPUT"
+          fi
+          # Older open bump pull requests: tell them once that a newer stable release is proposed.
+          for n in $(gh pr list --label "$LABEL" --base main --state open --json number,headRefName \
+              --jq ".[] | select(.headRefName != \"$BRANCH\") | select(.headRefName | startswith(\"chore/follow-upstream-\")) | .number"); do
+            marker="<!-- follow-upstream: superseded by $TAG -->"
+            if ! gh pr view "$n" --json comments --jq '.comments[].body' | grep -qF "$marker"; then
+              { echo "$marker"; echo; echo "OpenShell \`$TAG\` is now the newest stable release; see the newer bump pull request."; } | gh pr comment "$n" --body-file -
+            fi
+          done
+
+      - name: Run CI and Security on the bump branch
+        if: steps.plan.outputs.propose == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          BRANCH: ${{ steps.plan.outputs.branch }}
+        run: |
+          gh workflow run ci.yml --ref "$BRANCH"
+          gh workflow run security.yml --ref "$BRANCH"
+
+      - name: Fail when the tests failed or the pull request could not be opened
+        if: steps.plan.outputs.propose == 'true' && (steps.test.outputs.status != '0' || steps.pr.outputs.failed == 'true')
+        run: exit 1
