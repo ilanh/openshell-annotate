@@ -43,7 +43,6 @@ jobs:
     continue-on-error: ${{ github.event_name == 'pull_request' || github.event_name == 'push' }}
     permissions:
       contents: read
-      issues: write # only used by the "report" step on scheduled runs
     strategy:
       fail-fast: false
       matrix:
@@ -73,17 +72,16 @@ jobs:
           # Reuse the tree prepared for the Install Rust step (same target and upstream SHA).
           UPSTREAM_COMPAT_REUSE_PREPARED: 1
         run: scripts/upstream-compat.sh "${{ matrix.target }}"
-      - name: Report failure in the upstream-compat issue
+      - name: Save the failure report
         if: failure() && github.event_name == 'schedule'
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TARGET: ${{ matrix.target }}
           LABEL: ${{ steps.compat.outputs.upstream_label }}
           SHA: ${{ steps.compat.outputs.upstream_sha }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           LOG: ${{ runner.temp }}/upstream-compat.log
         run: |
-          gh label create upstream-compat --color D93F0B --description "Broken against a newer OpenShell" 2>/dev/null || true
+          mkdir -p "$RUNNER_TEMP/report"
           {
             echo "**Target:** \`$TARGET\` (\`${LABEL:-unresolved}\` @ \`${SHA:-unknown}\`)"
             echo "**Upstream commit:** https://github.com/ai-openshell/openshell/commit/${SHA:-}"
@@ -93,7 +91,41 @@ jobs:
             echo '```'
             tail -n 40 "$LOG" 2>/dev/null || echo "(no log captured)"
             echo '```'
-          } > "$RUNNER_TEMP/body.md"
+          } > "$RUNNER_TEMP/report/$TARGET.md"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure() && github.event_name == 'schedule'
+        with:
+          name: upstream-compat-report-${{ matrix.target }}
+          path: ${{ runner.temp }}/report/${{ matrix.target }}.md
+          if-no-files-found: error
+          retention-days: 1
+
+  # One job reports for the whole matrix. When each matrix job reported for itself, jobs that failed at the same
+  # moment all found no open issue and each opened one (#120 and #121, two seconds apart).
+  report:
+    needs: compat
+    if: failure() && github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: upstream-compat-report-*
+          path: ${{ runner.temp }}/reports
+          merge-multiple: true
+      - name: Report failures in the upstream-compat issue
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh label create upstream-compat --color D93F0B --description "Broken against a newer OpenShell" 2>/dev/null || true
+          : > "$RUNNER_TEMP/body.md"
+          shopt -s nullglob
+          for f in "$RUNNER_TEMP"/reports/*.md; do cat "$f" >> "$RUNNER_TEMP/body.md"; echo >> "$RUNNER_TEMP/body.md"; done
+          if [ ! -s "$RUNNER_TEMP/body.md" ]; then
+            echo "A scheduled upstream-compat job failed without a report (see the run)." > "$RUNNER_TEMP/body.md"
+          fi
           existing=$(gh issue list --label upstream-compat --state open --json number --jq '.[0].number // empty')
           if [ -n "$existing" ]; then
             gh issue comment "$existing" --body-file "$RUNNER_TEMP/body.md"

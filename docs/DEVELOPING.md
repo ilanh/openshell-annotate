@@ -8,7 +8,7 @@ build that downloads crates takes longer.
 
 | Needed for | What |
 |---|---|
-| everything | Git, a C compiler (`build-essential` / Xcode command line tools: the tree-sitter grammars are C), network access to crates.io and github.com (the OpenShell schema crate is a git dependency pinned to the `v0.1.10` tag) |
+| everything | Git, a C compiler (`build-essential` / Xcode command line tools: the tree-sitter grammars are C), network access to crates.io and github.com (the OpenShell schema crate is a git dependency on the `v0.1.14-pre.5` tag) |
 | build and test | Rust **1.95** or newer through [rustup](https://rustup.rs). CI pins 1.95 |
 | Docker image (optional) | Docker with BuildKit |
 | sandbox flow (optional) | the `openshell` CLI and `openshell-prover` at 0.1.10, a running OpenShell gateway, and Docker (see section 7) |
@@ -115,19 +115,58 @@ to reuse a build cache.
 `.github/workflows/upstream-compat.yml` runs `latest-release`, `latest-prerelease` and `main` weekly (Mondays 05:00 UTC),
 on manual dispatch, on every push to `main` (except docs-only changes), and on pull requests that touch `Cargo.toml`,
 `Cargo.lock`, the scripts or the workflow itself. It is informational, not a required check: pushes and pull requests
-never turn red because of it. A failed *scheduled* run opens (or comments on) a single issue labelled `upstream-compat`
+never turn red because of it. When a *scheduled* run fails, one `report` job collects the failed targets and opens (or comments on) a single issue labelled `upstream-compat`
 with the target, the upstream commit and a link to the log. The resolved upstream commit is in each run's job summary.
 When a target breaks, fix it on `openshell-next` (below), or bump the pin when `latest-release` moves on.
 
 Tag order comes from `scripts/openshell-tags.sh`: only `vX.Y.Z` and `vX.Y.Z-pre.N` tags count, and a stable `vX.Y.Z`
 sorts after its own prereleases (`latest`, `latest-stable`, `list`, `pinned`, `newer A B`, `is-stable A`).
 
+### Following upstream releases
+
+Since 2026-12-19 (Ilan: "stop the pinning, start following nvidia releases for both branches") neither branch stays on a
+manually chosen OpenShell version:
+
+| Branch | Follows | Moved by |
+|---|---|---|
+| `main` | the newest **stable** ai-openshell/openshell release (`scripts/openshell-tags.sh latest-stable`) | `.github/workflows/follow-upstream.yml`, which opens a bump pull request |
+| `openshell-next` | the newest release tag, **prereleases included** (`scripts/openshell-tags.sh latest`) | `.github/workflows/openshell-next.yml`, which pushes to the branch (below) |
+
+The exact tag stays in `Cargo.toml` and the commit in `Cargo.lock`, so every build is reproducible; only the manual
+choice of the tag is replaced.
+
+`.github/workflows/follow-upstream.yml` runs daily (05:43 UTC, plus 08:43 UTC as a backup) and on manual dispatch
+(optional `tag` input, stable tags only). It runs `scripts/follow-upstream.sh bump stable`, which moves both OpenShell
+crates to the newest stable tag when it is newer than `main`'s pin and, when that release needs a newer Rust, raises
+`rust-version` in `Cargo.toml` and the hard-coded Rust versions in `ci.yml`, `security.yml`, `release.yml`, the
+`Dockerfile` and the `actions/lib/setup.sh` fallback (never lowered). It then installs the toolchain the result needs,
+runs fmt, clippy, the tests, the gateway policy tests, the docs check and `scripts/verify-openshell-pin.sh`, pushes
+`chore/follow-upstream-<tag>` and opens a pull request against `main` labelled `follow-upstream`. The pull request
+lists the upstream release and compare links, the toolchain change, the test result, and the places that still name the
+old version (`scripts/follow-upstream.sh versions`).
+
+- **Never merged automatically.** A bump pull request waits for review and Ilan's approval like any other pull request.
+- **No duplicates.** The branch name carries the tag. When that branch exists, or a pull request from it exists in any
+  state (open, merged or closed), the tag is not proposed again; a rejected bump stays rejected until a newer release.
+  The two daily slots share one concurrency group. When a newer stable release appears while an older bump pull request
+  is still open, the older one gets one comment saying so.
+- **Before merging a bump**, review the upstream changes and update what names the old version: behaviour notes in the
+  README and docs, generated policy headers, goldens (`UPDATE_GOLDEN=1 cargo test`), and add a CHANGELOG line under
+  `## [Unreleased]`. The workflow only moves the pin and the toolchain.
+- **Checks.** The bump commit is pushed with `GITHUB_TOKEN`, so its `pull_request` runs wait for **Approve workflows to
+  run**; the workflow dispatches `ci.yml` and `security.yml` on the branch instead. A person pushing to the bump branch
+  (for example the version notes) starts the normal checks.
+- **Repository setting.** Opening the pull request needs *Settings → Actions → General → Workflow permissions → Allow
+  GitHub Actions to create and approve pull requests*. While it is off, the run pushes the branch, fails at
+  `gh pr create`, and a person opens the pull request from `chore/follow-upstream-<tag>`.
+
+By hand: `scripts/follow-upstream.sh bump stable` (or `bump stable vX.Y.Z`) on a branch from `main`.
+
 ### Tracking the next OpenShell release (`openshell-next`)
 
 `openshell-next` is the one long-lived branch besides `main`. It is `main` plus the OpenShell pin moved to the newest
-upstream tag, prereleases included (for example `v0.1.11-pre.2` while `main` is on `v0.1.10`), plus any fix that only
-makes sense on that version, such as the Rust 1.95 toolchain that OpenShell v0.1.11-pre.2 requires (main stays on 1.94
-until a stable OpenShell release needs more). It exists so the next OpenShell is integrated, and its breakage fixed, before it ships as
+upstream tag, prereleases included (for example `v0.1.11-pre.2` while `main` is on `v0.1.13`), plus any fix that only
+makes sense on that version. It exists so the next OpenShell is integrated, and its breakage fixed, before it ships as
 stable. A draft pull request `openshell-next` → `main` and an issue labelled `openshell-next` track it; the issue gets a
 comment for every new upstream tag.
 

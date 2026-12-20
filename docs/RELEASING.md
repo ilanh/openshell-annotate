@@ -88,6 +88,8 @@ replace it.
 
 Never promote a prerelease pin to `main`: stable openshell-annotate releases build against stable OpenShell only.
 
+Since 2026-12-19 `main` follows the newest stable OpenShell release: `.github/workflows/follow-upstream.yml` opens a bump pull request against `main` when a newer stable release exists (see docs/DEVELOPING.md, "Following upstream releases"). Promoting `openshell-next` is still possible, but when a bump pull request for the same stable tag is already open, finish that one (add the version notes from step 2) instead of opening a second.
+
 ## Installing
 
 ```
