@@ -3,6 +3,8 @@
 # (prereleases included). Used by .github/workflows/openshell-next.yml; safe to run by hand on a local checkout.
 #
 #   scripts/openshell-next.sh bump <tag>      # pin both OpenShell crates to <tag> in Cargo.toml and re-resolve Cargo.lock
+#                                             # and rewrite the statements of the current pin in README, AGENTS.md,
+#                                             # Dockerfile, ROADMAP.md and docs (scripts/verify-doc-versions.sh --fix pin)
 #   scripts/openshell-next.sh update [<tag>]  # bump to <tag> (default: newest upstream tag) only if it is newer than the pin
 #   scripts/openshell-next.sh sync [<ref>]    # merge <ref> (default origin/main) into the current branch
 #   scripts/openshell-next.sh toolchain       # print the Rust version the checkout needs (highest rust-version of
@@ -39,6 +41,19 @@ bump() {
   done
   cargo update -p openshell-policy-schema -p openshell-policy --quiet
   echo "pinned ${CRATES[*]} to $tag"
+  rewrite_pin_statements
+}
+
+# Point the README/docs statements of the current OpenShell pin at the tag Cargo.toml pins now, so the branch passes
+# scripts/verify-doc-versions.sh after an automated bump. The checker is read from this checkout when it has one, else
+# from the directory of this script (the workflow runs main's copy). Missing checker (older checkouts): skip.
+rewrite_pin_statements() {
+  local checker=""
+  if [ -x scripts/verify-doc-versions.sh ]; then checker="scripts/verify-doc-versions.sh"
+  elif [ -x "$HERE/verify-doc-versions.sh" ]; then checker="$HERE/verify-doc-versions.sh"
+  fi
+  [ -n "$checker" ] || return 0
+  "$checker" --fix pin >/dev/null 2>&1 || echo "warning: README/docs pin statements may still name another tag; run scripts/verify-doc-versions.sh" >&2
 }
 
 out() { echo "$1"; if [ -n "${GITHUB_OUTPUT:-}" ]; then echo "$1" >> "$GITHUB_OUTPUT"; fi; }
@@ -101,6 +116,8 @@ sync() {
     git commit --signoff -m "$msg" -m "Both sides changed the OpenShell pin; kept the newer tag."
     echo "merged $ref; resolved the pin conflict to $("$TAGS" pinned)"
   fi
+  # A clean merge can bring main's pin statements while the branch keeps its newer pin.
+  rewrite_pin_statements
   # A clean merge can still leave Cargo.lock stale (e.g. main added a dependency): re-resolve minimally.
   if ! cargo metadata --locked --format-version 1 >/dev/null 2>&1; then
     cargo metadata --format-version 1 >/dev/null

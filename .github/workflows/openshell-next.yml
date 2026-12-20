@@ -68,7 +68,7 @@ jobs:
       - name: Keep main's branch tooling
         run: |
           mkdir -p "$RUNNER_TEMP/tools"
-          cp scripts/openshell-next.sh scripts/openshell-tags.sh "$RUNNER_TEMP/tools/"
+          cp scripts/openshell-next.sh scripts/openshell-tags.sh scripts/verify-doc-versions.sh "$RUNNER_TEMP/tools/"
           {
             echo "TOOLS=$RUNNER_TEMP/tools"
             echo "OPENSHELL_ANNOTATE_ROOT=$GITHUB_WORKSPACE"

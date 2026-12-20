@@ -66,6 +66,7 @@ cargo clippy --all-targets --locked -- -D warnings
 cargo test --locked
 scripts/gen-docs.sh --check      # regenerate with scripts/gen-docs.sh when directives or flags change
 scripts/gen-actions-docs.sh --check   # regenerate with scripts/gen-actions-docs.sh when an action.yml changes
+scripts/verify-doc-versions.sh        # README/docs name the versions in Cargo.toml (--fix rewrites them)
 ```
 
 ## Developer Certificate of Origin (DCO)

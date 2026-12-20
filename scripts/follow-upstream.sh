@@ -9,11 +9,15 @@
 #       Rust toolchain when the new pin needs it: rust-version in Cargo.toml, and the hard-coded Rust versions in
 #       .github/workflows/{ci,security,release}.yml, Dockerfile and the actions/lib/setup.sh fallback. The toolchain is
 #       never lowered. Edits files only; never commits, pushes or opens pull requests.
+#       It then rewrites the statements of the current OpenShell pin and Rust version in the README, AGENTS.md,
+#       Dockerfile, ROADMAP.md and docs to the versions in Cargo.toml (scripts/verify-doc-versions.sh --fix pin and
+#       --fix rust; pin statements only when the pin moved). A bump pull request therefore already names the new
+#       versions there; behaviour notes, generated policy headers and goldens are still reviewed by hand.
 #       Prints previous=, tag=, changed=, rust_previous=, rust=, rust_changed= (also to $GITHUB_OUTPUT when set).
 #   scripts/follow-upstream.sh versions
 #       Print "<file>:<version>" for every place that names the pinned OpenShell version as the version this branch
-#       builds against (Cargo.toml comment, README header, AGENTS.md, Dockerfile comment). A bump PR lists the ones
-#       that still name the old version, so a human updates them together with the behaviour notes.
+#       builds against (Cargo.toml comment, README header, AGENTS.md, Dockerfile comment, docs/DEVELOPING.md,
+#       ROADMAP.md). A bump PR lists any that still name another version.
 #
 # The exact tag stays in Cargo.toml and the commit in Cargo.lock, so every build is reproducible; only the manual
 # choice of the tag is replaced by this script. Used by .github/workflows/follow-upstream.yml (main) and by hand.
@@ -92,6 +96,14 @@ bump() {
   else
     out "rust=$rust_before"; out "rust_changed=false"
   fi
+  local checker="$HERE/verify-doc-versions.sh" kind
+  if [ -x "$checker" ]; then
+    for kind in pin rust; do
+      if [ "$kind" = pin ] && [ "$("$TAGS" pinned)" = "$have" ]; then continue; fi
+      "$checker" --fix "$kind" >/dev/null 2>&1 || true
+    done
+    "$checker" >&2 || echo "warning: README/docs still name other versions (see above)" >&2
+  fi
 }
 
 versions() {
@@ -103,6 +115,14 @@ versions() {
       README.md) text=$(grep -oE 'openshell-policy-schema. @ v[0-9][^ )]*' "$f" || true) ;;
       AGENTS.md) text=$(grep -E -A1 'git dependency on the$' "$f" | tr '\n' ' ' || true) ;;
       Dockerfile) text=$(grep -E 'openshell-policy-schema. is a git dependency' "$f" || true) ;;
+    esac
+    printf '%s\n' "$text" | grep -oE 'v[0-9]+\.[0-9]+\.[0-9]+(-pre\.[0-9]+)?' | sed "s#^#$f:#" || true
+  done
+  for f in docs/DEVELOPING.md ROADMAP.md; do
+    [ -f "$f" ] || continue
+    case "$f" in
+      docs/DEVELOPING.md) text=$(grep -E 'OpenShell schema crate is a git dependency on the' "$f" || true) ;;
+      ROADMAP.md) text=$(grep -E 'public OpenShell repo at tag' "$f" || true) ;;
     esac
     printf '%s\n' "$text" | grep -oE 'v[0-9]+\.[0-9]+\.[0-9]+(-pre\.[0-9]+)?' | sed "s#^#$f:#" || true
   done
