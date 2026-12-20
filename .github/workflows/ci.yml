@@ -40,6 +40,8 @@ jobs:
         run: scripts/gen-docs.sh --check
       - name: GitHub Actions docs match action.yml
         run: scripts/gen-actions-docs.sh --check
+      - name: docs name the current versions
+        run: scripts/verify-doc-versions.sh
 
   audit:
     runs-on: ubuntu-latest
