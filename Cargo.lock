@@ -2177,7 +2177,7 @@ dependencies = [
 [[package]]
 name = "openshell-core"
 version = "0.0.0"
-source = "git+https://github.com/ai-openshell/openshell?tag=v0.1.14-pre.5#25e6a84c19a6a95aad5026fda36289feca638509"
+source = "git+https://github.com/ai-openshell/openshell?tag=v0.1.14-pre.6#cc422a58be8d32c3909c9ac1679cb73506bd102e"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
@@ -2215,7 +2215,7 @@ dependencies = [
 [[package]]
 name = "openshell-crypto"
 version = "0.0.0"
-source = "git+https://github.com/ai-openshell/openshell?tag=v0.1.14-pre.5#25e6a84c19a6a95aad5026fda36289feca638509"
+source = "git+https://github.com/ai-openshell/openshell?tag=v0.1.14-pre.6#cc422a58be8d32c3909c9ac1679cb73506bd102e"
 dependencies = [
  "aws-lc-rs",
  "jsonwebtoken",
@@ -2233,7 +2233,7 @@ dependencies = [
 [[package]]
 name = "openshell-extension-core"
 version = "0.0.0"
-source = "git+https://github.com/ai-openshell/openshell?tag=v0.1.14-pre.5#25e6a84c19a6a95aad5026fda36289feca638509"
+source = "git+https://github.com/ai-openshell/openshell?tag=v0.1.14-pre.6#cc422a58be8d32c3909c9ac1679cb73506bd102e"
 dependencies = [
  "h2",
  "hyper",
@@ -2248,7 +2248,7 @@ dependencies = [
 [[package]]
 name = "openshell-policy"
 version = "0.0.0"
-source = "git+https://github.com/ai-openshell/openshell?tag=v0.1.14-pre.5#25e6a84c19a6a95aad5026fda36289feca638509"
+source = "git+https://github.com/ai-openshell/openshell?tag=v0.1.14-pre.6#cc422a58be8d32c3909c9ac1679cb73506bd102e"
 dependencies = [
  "hickory-proto",
  "miette",
@@ -2263,7 +2263,7 @@ dependencies = [
 [[package]]
 name = "openshell-policy-schema"
 version = "0.0.0"
-source = "git+https://github.com/ai-openshell/openshell?tag=v0.1.14-pre.5#25e6a84c19a6a95aad5026fda36289feca638509"
+source = "git+https://github.com/ai-openshell/openshell?tag=v0.1.14-pre.6#cc422a58be8d32c3909c9ac1679cb73506bd102e"
 dependencies = [
  "miette",
  "noyalib",
@@ -2276,7 +2276,7 @@ dependencies = [
 [[package]]
 name = "openshell-spiffe"
 version = "0.0.0"
-source = "git+https://github.com/ai-openshell/openshell?tag=v0.1.14-pre.5#25e6a84c19a6a95aad5026fda36289feca638509"
+source = "git+https://github.com/ai-openshell/openshell?tag=v0.1.14-pre.6#cc422a58be8d32c3909c9ac1679cb73506bd102e"
 dependencies = [
  "base64 0.22.1",
  "serde",
