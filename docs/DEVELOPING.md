@@ -8,7 +8,7 @@ build that downloads crates takes longer.
 
 | Needed for | What |
 |---|---|
-| everything | Git, a C compiler (`build-essential` / Xcode command line tools: the tree-sitter grammars are C), network access to crates.io and github.com (the OpenShell schema crate is a git dependency on the `v0.1.13` tag) |
+| everything | Git, a C compiler (`build-essential` / Xcode command line tools: the tree-sitter grammars are C), network access to crates.io and github.com (the OpenShell schema crate is a git dependency on the `v0.1.14-pre.5` tag) |
 | build and test | Rust **1.95** or newer through [rustup](https://rustup.rs). CI pins 1.95 |
 | Docker image (optional) | Docker with BuildKit |
 | sandbox flow (optional) | the `openshell` CLI and `openshell-prover` at 0.1.10, a running OpenShell gateway, and Docker (see section 7) |
