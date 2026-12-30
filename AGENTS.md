@@ -10,7 +10,7 @@ subprocesses; add directives with reasons; run `scan`, `generate`, `lint`, `drif
 
 ## When changing this tool
 - Build/test: `cargo build && cargo test` (Rust 1.95+). The schema crate is a git dependency on the
-  OpenShell `v0.1.14-pre.5` tag (see `Cargo.toml`, `Cargo.lock` pins the commit). `main` follows the newest stable OpenShell
+  OpenShell `v0.1.15-pre.6` tag (see `Cargo.toml`, `Cargo.lock` pins the commit). `main` follows the newest stable OpenShell
   release through `.github/workflows/follow-upstream.yml`, which opens a bump pull request for review; re-run
   the golden tests after a bump. `openshell-next` builds against the newest upstream tag, prereleases included, and is moved by
   `.github/workflows/openshell-next.yml`; fixes that need the newer OpenShell go there, fixes valid on the current pin
@@ -41,11 +41,12 @@ A change is not done until the docs that describe it match. Update them in the s
 | CLI commands, flags, exit codes or output | `README.md` and `scripts/gen-docs.sh` (regenerates `docs/CLI.md`); `docs/DEVELOPING.md` if a workflow changes |
 | Directives or attributes (`src/directive.rs`, `src/spec.rs`, `src/generate.rs`) | `scripts/gen-docs.sh` (regenerates `docs/DIRECTIVES.md`) and `skills/annotate-openshell-policy/SKILL.md` if authoring guidance changes |
 | Release process (`scripts/release.sh`, `release.yml`, `install.sh`, packaging) | `docs/RELEASING.md` |
-| Pinned OpenShell version (`Cargo.toml`) | every doc that names the version (`git grep -n 'v0\.1\.[0-9]'`) |
-| OpenShell tracking (`scripts/openshell-*.sh`, `scripts/upstream-compat.sh`, `openshell-next.yml`, `upstream-compat.yml`) | `docs/DEVELOPING.md` (section 4) and the promotion steps in `docs/RELEASING.md` |
+| Pinned OpenShell version (`Cargo.toml`) | every doc that names the version (`git grep -n 'v0\.1\.[0-9]'`); `scripts/verify-doc-versions.sh` checks the statements of the current pin, version and Rust version |
+| OpenShell tracking (`scripts/openshell-*.sh`, `scripts/upstream-compat.sh`, `openshell-next.yml`, `upstream-compat.yml`) | `docs/DEVELOPING.md` (section 4) and the steps for stable releases on `main` in `docs/RELEASING.md` |
 | Branch, issue or CI rules | `CONTRIBUTING.md`, `docs/DEVELOPING.md`, `.github/pull_request_template.md` |
 | Security checks (`security.yml`, `deny.toml`, `scripts/ci-tools.sh`, `scripts/verify-openshell-pin.sh`, `scripts/security-local.sh`) | `docs/DEVELOPING.md` (section 4) and `SECURITY.md` ("Supply chain") |
 | Anything user-visible | a line under `## [Unreleased]` in `CHANGELOG.md` |
 
-CI enforces the generated parts (`scripts/gen-docs.sh --check`, `scripts/gen-actions-docs.sh --check`); the rest is on
+CI enforces the generated parts (`scripts/gen-docs.sh --check`, `scripts/gen-actions-docs.sh --check`) and the
+current-version statements (`scripts/verify-doc-versions.sh`); the rest is on
 the author and the reviewer.

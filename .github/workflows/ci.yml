@@ -40,6 +40,10 @@ jobs:
         run: scripts/gen-docs.sh --check
       - name: GitHub Actions docs match action.yml
         run: scripts/gen-actions-docs.sh --check
+      - name: docs name the current versions
+        run: scripts/verify-doc-versions.sh
+      - name: openshell-next sync and bump tests
+        run: tests/openshell-next.sh
 
   audit:
     runs-on: ubuntu-latest
@@ -48,7 +52,7 @@ jobs:
       - name: cargo audit
         run: cargo install cargo-audit --locked && cargo audit
 
-  # A dispatched run's check runs do not show on the pull request (#82 for openshell-next): its rollup stays empty, and the
+  # A dispatched run's check runs do not show on the pull request (for example a follow-upstream bump pull request): its rollup stays empty, and the
   # `pull_request` runs that the GITHUB_TOKEN push creates wait for "Approve workflows to run" (GitHub, 2026-06-11).
   # Publish the result as commit statuses instead. Named `CI (dispatched) / <job>`, so they never stand in for the
   # required `check` / `audit` checks.

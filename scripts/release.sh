@@ -1,5 +1,8 @@
 #!/usr/bin/env bash
 # Prepare a release: bump the version in Cargo.toml and Cargo.lock, update CHANGELOG.md, print the tag commands.
+# Then rewrite the openshell-annotate version named in the README, SECURITY.md and docs/GITHUB_ACTIONS.md to the new
+# version (scripts/verify-doc-versions.sh --fix crate) and fail if any current-version statement still disagrees
+# with Cargo.toml.
 #   scripts/release.sh 0.2.0          # or 0.2.0-rc.1 for a prerelease
 # It edits files in the working tree only. It never commits, tags or pushes: review the diff, open a PR
 # (main is protected), and after it is merged create the tag yourself as printed at the end (docs/RELEASING.md).
@@ -7,7 +10,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 version="${1:-}"; version="${version#v}"
-[ -n "$version" ] || { sed -n '2,6p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
+[ -n "$version" ] || { sed -n '2,8p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
 printf '%s' "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$' \
   || { echo "release.sh: '$version' is not MAJOR.MINOR.PATCH[-prerelease]" >&2; exit 2; }
 [ -z "$(git status --porcelain)" ] || { echo "release.sh: working tree is not clean; commit or stash first" >&2; exit 1; }
@@ -50,9 +53,25 @@ tmp="$(mktemp)"
 } > "$tmp"
 mv "$tmp" CHANGELOG.md
 
+# 3. README, SECURITY.md and docs: the statements of the current openshell-annotate version must name the new version
+# (the OpenShell pin and the Rust version are checked too). The action defaults feed the generated
+# docs/GITHUB_ACTIONS.md tables, so they move first and the tables are regenerated.
+for f in actions/setup/action.yml actions/check/action.yml; do
+  [ -f "$f" ] || continue
+  tmp_a="$(mktemp)"
+  awk -v v="$version" '/^    default: v[0-9]/ { print "    default: v" v; next } { print }' "$f" > "$tmp_a"
+  cat "$tmp_a" > "$f" && rm -f "$tmp_a"
+done
+scripts/gen-actions-docs.sh > /dev/null
+scripts/verify-doc-versions.sh --fix crate > /dev/null || true
+if ! scripts/verify-doc-versions.sh; then
+  echo "release.sh: README/docs still name other versions (see above); fix them before opening the release PR" >&2
+  exit 1
+fi
+
 cat <<MSG
 
-Prepared $current -> $version. Changed: Cargo.toml, Cargo.lock, CHANGELOG.md. Review with: git diff
+Prepared $current -> $version. Changed: $(git diff --name-only | tr '\n' ' '). Review with: git diff
 
 Next (nothing below was run for you):
 

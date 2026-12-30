@@ -3,13 +3,17 @@
 # (prereleases included). Used by .github/workflows/openshell-next.yml; safe to run by hand on a local checkout.
 #
 #   scripts/openshell-next.sh bump <tag>      # pin both OpenShell crates to <tag> in Cargo.toml and re-resolve Cargo.lock
+#                                             # and rewrite the statements of the current pin in README, AGENTS.md,
+#                                             # Dockerfile, ROADMAP.md and docs (scripts/verify-doc-versions.sh --fix pin)
 #   scripts/openshell-next.sh update [<tag>]  # bump to <tag> (default: newest upstream tag) only if it is newer than the pin
 #   scripts/openshell-next.sh sync [<ref>]    # merge <ref> (default origin/main) into the current branch
 #   scripts/openshell-next.sh toolchain       # print the Rust version the checkout needs (highest rust-version of
 #                                             # openshell-annotate and the locked ai-openshell/openshell crates)
 #
 # `bump` and `update` edit files only; they never commit. `sync` creates a signed-off merge commit. When main and the
-# branch both changed the pin, `sync` keeps the newer of the two tags and re-resolves Cargo.lock; any other conflict
+# branch both changed the pin, `sync` keeps the newer of the two tags and re-resolves Cargo.lock. Doc conflicts that
+# differ only in pin or Rust statements are resolved the same way; the rewritten statements are part of the merge commit.
+# Any other conflict
 # aborts the merge (exit 3) so a human can resolve it. The pin conflict is resolved from main's Cargo.toml, but a higher
 # `rust-version` on the branch is kept (the branch may need a newer toolchain than main).
 # `update` prints `previous=`, `tag=`, `changed=` and `stable=` lines (also appended to $GITHUB_OUTPUT when set).
@@ -39,6 +43,19 @@ bump() {
   done
   cargo update -p openshell-policy-schema -p openshell-policy --quiet
   echo "pinned ${CRATES[*]} to $tag"
+  rewrite_pin_statements
+}
+
+# Point the README/docs statements of the current OpenShell pin at the tag Cargo.toml pins now, so the branch passes
+# scripts/verify-doc-versions.sh after an automated bump. The checker is read from this checkout when it has one, else
+# from the directory of this script (the workflow runs main's copy). Missing checker (older checkouts): skip.
+rewrite_pin_statements() {
+  local checker=""
+  if [ -x scripts/verify-doc-versions.sh ]; then checker="scripts/verify-doc-versions.sh"
+  elif [ -x "$HERE/verify-doc-versions.sh" ]; then checker="$HERE/verify-doc-versions.sh"
+  fi
+  [ -n "$checker" ] || return 0
+  "$checker" --fix pin >/dev/null 2>&1 || echo "warning: README/docs pin statements may still name another tag; run scripts/verify-doc-versions.sh" >&2
 }
 
 out() { echo "$1"; if [ -n "${GITHUB_OUTPUT:-}" ]; then echo "$1" >> "$GITHUB_OUTPUT"; fi; }
@@ -74,30 +91,146 @@ toolchain() {
   echo "$own"
 }
 
+# The checker that knows the current-version statements (same choice as rewrite_pin_statements).
+doc_checker() {
+  if [ -x scripts/verify-doc-versions.sh ]; then echo scripts/verify-doc-versions.sh
+  elif [ -x "$HERE/verify-doc-versions.sh" ]; then echo "$HERE/verify-doc-versions.sh"
+  fi
+}
+
+pin_files() {
+  local checker
+  checker=$(doc_checker)
+  [ -z "$checker" ] || { "$checker" --files pin; "$checker" --files rust; } | awk '!seen[$0]++'
+}
+
+# sync rewrites both kinds of statements that automated tracking moves, then commits them with the merge.
+rewrite_sync_statements() {
+  local checker
+  checker=$(doc_checker)
+  [ -n "$checker" ] || return 0
+  rewrite_pin_statements
+  "$checker" --fix rust >/dev/null 2>&1 || echo "warning: README/docs versions may still differ from Cargo.toml; run scripts/verify-doc-versions.sh" >&2
+}
+
+# Resolve a conflicted doc file only when every conflicting hunk differs solely in the versions of its pin or Rust statements.
+# Keeps the branch's side of each such hunk (and all automatically merged text); rewrite_pin_statements then sets the
+# final pin. Returns 1, leaving the file alone, for any other conflict (including deleted files).
+resolve_pin_doc_conflict() (
+  local f="$1" checker d n i
+  checker=$(doc_checker)
+  [ -n "$checker" ] || exit 1
+  [ -f "$f" ] && [ ! -L "$f" ] || exit 1
+  git rev-parse -q --verify ":2:$f" >/dev/null || exit 1
+  git rev-parse -q --verify ":3:$f" >/dev/null || exit 1
+  d=$(mktemp -d)
+  trap 'rm -rf "$d"' EXIT
+  awk -v d="$d" '
+    state == 0 && /^<<<<<<<( |$)/ {
+      state = 1; n++
+      printf "" > (d "/ours." n); printf "" > (d "/theirs." n)
+      print "\001OPENSHELL_CONFLICT\001" n
+      next
+    }
+    state == 1 && /^=======$/ { state = 2; next }
+    state == 2 && /^>>>>>>>( |$)/ { state = 0; next }
+    state == 1 { print >> (d "/ours." n); next }
+    state == 2 { print >> (d "/theirs." n); next }
+    { print }
+    END { print n + 0 > (d "/count"); if (state != 0) exit 1 }
+  ' "$f" > "$d/template" || exit 1
+  n=$(cat "$d/count")
+  [ "$n" -gt 0 ] || exit 1
+  i=1
+  while [ "$i" -le "$n" ]; do
+    "$checker" --normalize-versions "$f" "$d/ours.$i" > "$d/a" || exit 1
+    "$checker" --normalize-versions "$f" "$d/theirs.$i" > "$d/b" || exit 1
+    cmp -s "$d/a" "$d/b" || exit 1
+    i=$((i + 1))
+  done
+  awk -v d="$d" '
+    /^\001OPENSHELL_CONFLICT\001[0-9]+$/ {
+      n = $0; sub(/^\001OPENSHELL_CONFLICT\001/, "", n)
+      file = d "/ours." n
+      while ((getline line < file) > 0) print line
+      close(file)
+      next
+    }
+    { print }
+  ' "$d/template" > "$d/resolved" || exit 1
+  cat "$d/resolved" > "$f"
+  git add -- "$f"
+)
+
+# Stage rewritten doc files that differ from the index.
+stage_pin_files() {
+  local f files
+  files=$(pin_files)
+  while IFS= read -r f; do
+    [ -n "$f" ] || continue
+    if [ -n "$(git ls-files -- "$f")" ] && ! git diff --quiet -- "$f"; then git add -- "$f"; fi
+  done <<< "$files"
+}
+
 sync() {
-  local ref="${1:-origin/main}" before after bad msg rv tmp
+  local ref="${1:-origin/main}" before after bad msg rv tmp conflicts f files
   before=$("$TAGS" pinned)
   rv=$(own_rust_version)
   msg="Merge $ref into $(git rev-parse --abbrev-ref HEAD)"
-  if git merge --no-ff --no-edit --signoff -m "$msg" "$ref"; then
-    echo "merged $ref cleanly"
+  if git rev-parse -q --verify MERGE_HEAD >/dev/null; then
+    echo "a merge is already in progress; finish or abort it first" >&2
+    exit 3
+  fi
+  # Stop before committing so rewritten doc statements land in the same merge commit.
+  if git -c merge.conflictStyle=merge merge --no-ff --no-commit --signoff -m "$msg" "$ref"; then
+    if git rev-parse -q --verify MERGE_HEAD >/dev/null; then
+      rewrite_sync_statements
+      stage_pin_files
+      git commit --signoff -m "$msg"
+      echo "merged $ref cleanly"
+    fi
   else
-    bad=$(git diff --name-only --diff-filter=U | grep -vxE 'Cargo\.toml|Cargo\.lock' || true)
+    if ! git rev-parse -q --verify MERGE_HEAD >/dev/null; then
+      echo "merging $ref failed; nothing was committed" >&2
+      exit 3
+    fi
+    conflicts=$(git diff --name-only --diff-filter=U)
+    files=$(pin_files)
+    bad=""
+    while IFS= read -r f; do
+      [ -n "$f" ] || continue
+      case "$f" in Cargo.toml|Cargo.lock) continue ;; esac
+      if ! printf '%s\n' "$files" | grep -Fqx -- "$f"; then bad="$bad$f"$'\n'
+      elif ! resolve_pin_doc_conflict "$f"; then bad="$bad$f"$'\n'
+      fi
+    done <<< "$conflicts"
     if [ -n "$bad" ]; then
-      echo "conflicts outside Cargo.toml/Cargo.lock need a human:" >&2; echo "$bad" >&2
+      echo "conflicts outside Cargo.toml/Cargo.lock and pin statements need a human:" >&2
+      printf '%s' "$bad" >&2
       git merge --abort; exit 3
     fi
-    # Both sides moved the pin: start from main's files and re-apply the newer tag.
-    git checkout --theirs -- Cargo.toml Cargo.lock 2>/dev/null || git checkout "$ref" -- Cargo.toml Cargo.lock
-    after=$("$TAGS" pinned)
-    if [ -n "$rv" ] && [ "$rv" != "$(own_rust_version)" ] && [ "$(max_version "$rv" "$(own_rust_version)")" = "$rv" ]; then
-      tmp=$(mktemp)
-      sed -E "s/^rust-version[[:space:]]*=[[:space:]]*\"[^\"]+\"/rust-version = \"$rv\"/" Cargo.toml > "$tmp"
-      cat "$tmp" > Cargo.toml; rm -f "$tmp"
-      echo "kept the branch's rust-version $rv"
+    if printf '%s\n' "$conflicts" | grep -qxE 'Cargo\.toml|Cargo\.lock'; then
+      # Both sides moved the pin: start from main's files and re-apply the newer tag.
+      git checkout --theirs -- Cargo.toml Cargo.lock 2>/dev/null || git checkout "$ref" -- Cargo.toml Cargo.lock
+      after=$("$TAGS" pinned)
+      if [ -n "$rv" ] && [ "$rv" != "$(own_rust_version)" ] && [ "$(max_version "$rv" "$(own_rust_version)")" = "$rv" ]; then
+        tmp=$(mktemp)
+        sed -E "s/^rust-version[[:space:]]*=[[:space:]]*\"[^\"]+\"/rust-version = \"$rv\"/" Cargo.toml > "$tmp"
+        cat "$tmp" > Cargo.toml; rm -f "$tmp"
+        echo "kept the branch's rust-version $rv"
+      fi
+      if "$TAGS" newer "$before" "$after"; then bump "$before"; fi
+      git add Cargo.toml Cargo.lock
+    else
+      # Only doc statements conflicted: keep the automatically merged Cargo files, but never move the pin backwards.
+      after=$("$TAGS" pinned)
+      if "$TAGS" newer "$before" "$after"; then
+        bump "$before"
+        git add Cargo.toml Cargo.lock
+      fi
     fi
-    if "$TAGS" newer "$before" "$after"; then bump "$before"; fi
-    git add Cargo.toml Cargo.lock
+    rewrite_sync_statements
+    stage_pin_files
     git commit --signoff -m "$msg" -m "Both sides changed the OpenShell pin; kept the newer tag."
     echo "merged $ref; resolved the pin conflict to $("$TAGS" pinned)"
   fi

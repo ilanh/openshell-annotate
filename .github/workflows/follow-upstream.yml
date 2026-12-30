@@ -100,6 +100,7 @@ jobs:
               cargo test --locked &&
               cargo test --locked --test gateway_policies &&
               scripts/gen-docs.sh --check &&
+              scripts/verify-doc-versions.sh &&
               scripts/verify-openshell-pin.sh
           } 2>&1 | tee "$RUNNER_TEMP/test.log"
           echo "status=${PIPESTATUS[0]}" >> "$GITHUB_OUTPUT"
@@ -139,9 +140,11 @@ jobs:
             echo
             echo "This pull request is **never merged automatically**; merge it only after review and approval."
             echo
-            echo "Before merging, review the upstream changes and update what names the old version: behaviour notes in the"
-            echo "README and docs, generated policy headers, goldens (\`UPDATE_GOLDEN=1 cargo test\`), and add a CHANGELOG line"
-            echo "under \`## [Unreleased]\`. See docs/DEVELOPING.md (\"Following upstream releases\")."
+            echo "The bump already rewrote the README, AGENTS.md, Dockerfile, ROADMAP.md and docs statements of the current"
+            echo "OpenShell pin and Rust version. Before merging, review the upstream changes and update what still names the"
+            echo "old version: behaviour notes in the README and docs, generated policy headers, goldens"
+            echo "(\`UPDATE_GOLDEN=1 cargo test\`), and add a CHANGELOG line under \`## [Unreleased]\`. See docs/DEVELOPING.md"
+            echo "(\"Following upstream releases\")."
             if [ -n "$stale" ]; then
               echo
               echo "Still naming a different version:"

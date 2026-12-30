@@ -9,8 +9,8 @@ name: openshell-next
 #
 # Pushes made with GITHUB_TOKEN do not trigger other workflows, so this job runs the test suite itself and then
 # dispatches ci.yml on the pushed commit (workflow_dispatch is the one event GITHUB_TOKEN may start). That run posts
-# `CI (dispatched) / check` and `/ audit` commit statuses, which show on the tracking PR. The PR's own `pull_request`
-# runs for the pushed commit wait for "Approve workflows to run" (GitHub's rule for GITHUB_TOKEN updates since 2026-06-11).
+# `CI (dispatched) / check` and `/ audit` commit statuses on the openshell-next commit.
+# main follows stable releases separately, through the bump pull requests of .github/workflows/follow-upstream.yml.
 # The scripts that move the branch (scripts/openshell-next.sh, scripts/openshell-tags.sh) always come from main: they
 # are copied to a temp dir before openshell-next is checked out and run against that checkout (OPENSHELL_ANNOTATE_ROOT).
 # Local equivalent: scripts/openshell-next.sh sync && scripts/openshell-next.sh update
@@ -59,7 +59,7 @@ jobs:
       contents: write # push the main merge / pin bump to openshell-next (never to main)
       issues: write # comment on the tracking issue
       actions: write # dispatch ci.yml on the pushed commit
-      pull-requests: read # find the tracking PR
+      pull-requests: read # find the stable bump pull request for main
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -68,7 +68,7 @@ jobs:
       - name: Keep main's branch tooling
         run: |
           mkdir -p "$RUNNER_TEMP/tools"
-          cp scripts/openshell-next.sh scripts/openshell-tags.sh "$RUNNER_TEMP/tools/"
+          cp scripts/openshell-next.sh scripts/openshell-tags.sh scripts/verify-doc-versions.sh "$RUNNER_TEMP/tools/"
           {
             echo "TOOLS=$RUNNER_TEMP/tools"
             echo "OPENSHELL_ANNOTATE_ROOT=$GITHUB_WORKSPACE"
@@ -107,12 +107,51 @@ jobs:
         env:
           WANT: ${{ inputs.tag }}
         run: |
+          # Only a real bump may create a tracking commit. Fail instead of committing unrelated or leftover edits.
+          dirty=$(git status --porcelain --untracked-files=no)
+          if [ -n "$dirty" ]; then
+            echo "::error::tracked files have uncommitted changes before the pin update; refusing to commit them as a pin bump" >&2
+            printf '%s\n' "$dirty" >&2
+            exit 1
+          fi
           "$TOOLS/openshell-next.sh" update "$WANT" 2>&1 | tee "$RUNNER_TEMP/update.log"
-          if ! git diff --quiet; then
+          changed=$(sed -n 's/^changed=//p' "$RUNNER_TEMP/update.log")
+          if [ "$changed" = true ]; then
             tag=$(sed -n 's/^tag=//p' "$RUNNER_TEMP/update.log")
             prev=$(sed -n 's/^previous=//p' "$RUNNER_TEMP/update.log")
-            git commit -a --signoff -m "chore(deps): track OpenShell $tag on openshell-next" \
+            checker="$TOOLS/verify-doc-versions.sh"
+            if [ -x scripts/verify-doc-versions.sh ]; then checker=scripts/verify-doc-versions.sh; fi
+            allowed=$(printf '%s\n' Cargo.toml Cargo.lock; "$checker" --files pin)
+            changed_files=$(git diff --name-only HEAD)
+            unexpected=""
+            while IFS= read -r f; do
+              [ -n "$f" ] || continue
+              if ! printf '%s\n' "$allowed" | grep -Fqx -- "$f"; then
+                unexpected="$unexpected$f"$'\n'
+              fi
+            done <<< "$changed_files"
+            if [ -n "$unexpected" ]; then
+              echo "::error::the pin update changed unexpected files; refusing to commit" >&2
+              printf '%s' "$unexpected" >&2
+              exit 1
+            fi
+            [ -n "$changed_files" ] || { echo "::error::the pin update reported a change but changed no files" >&2; exit 1; }
+            while IFS= read -r f; do
+              [ -n "$f" ] || continue
+              git add -- "$f"
+            done <<< "$changed_files"
+            git commit --signoff -m "chore(deps): track OpenShell $tag on openshell-next" \
               -m "Automated by .github/workflows/openshell-next.yml. Upstream changes: $UPSTREAM/compare/$prev...$tag"
+          elif [ "$changed" = false ]; then
+            dirty=$(git status --porcelain --untracked-files=no)
+            if [ -n "$dirty" ]; then
+              echo "::error::uncommitted changes but no new OpenShell tag; refusing to commit" >&2
+              printf '%s\n' "$dirty" >&2
+              exit 1
+            fi
+          else
+            echo "::error::could not determine whether the OpenShell pin changed; refusing to commit" >&2
+            exit 1
           fi
 
       # After the merge and the bump: the toolchain is the highest rust-version of openshell-annotate and the pinned
@@ -183,7 +222,10 @@ jobs:
             exit 0
           fi
           sha=$(git rev-parse HEAD)
-          pr=$(gh pr list --head "$BRANCH" --base main --state open --json url --jq '.[0].url // empty')
+          pr=""
+          if [ "$CHANGED" = true ] && [ "$STABLE" = true ]; then
+            pr=$(gh pr list --head "chore/follow-upstream-$TAG" --base main --state all --json url --jq '.[0].url // empty')
+          fi
           {
             failed=""
             for o in "$SYNC" "$BUMP" "$TEST"; do [ "$o" = failure ] && failed=" ❌"; done
@@ -198,8 +240,10 @@ jobs:
             echo "| Merge of main | $(icon "$SYNC") |"
             echo "| Pin update | $(icon "$BUMP")$([ "$CHANGED" = true ] || [ "$BUMP" != success ] || echo ", already on the newest tag") |"
             echo "| Tests (fmt, clippy, test, docs) | $(icon "$TEST") |"
-            echo "| Branch | [\`$BRANCH\` @ \`${sha:0:12}\`]($REPO_URL/commit/$sha)$([ "$PUSHED" = true ] && echo ", pushed; ci.yml dispatched (reports as \`CI (dispatched)\` statuses; the PR's own checks wait for approval)") |"
-            echo "| Tracking PR | ${pr:-none open: [open one]($REPO_URL/compare/main...$BRANCH?expand=1) as a draft} |"
+            echo "| Branch | [\`$BRANCH\` @ \`${sha:0:12}\`]($REPO_URL/commit/$sha)$([ "$PUSHED" = true ] && echo ", pushed; ci.yml dispatched (reports as \`CI (dispatched)\` statuses)") |"
+            if [ "$CHANGED" = true ] && [ "$STABLE" = true ]; then
+              echo "| Stable bump PR for main | ${pr:-[follow-upstream runs]($REPO_URL/actions/workflows/follow-upstream.yml)} |"
+            fi
             echo "| Run | $RUN_URL |"
             if [ "$SYNC" = failure ]; then
               echo; echo "Merging main failed (usually a conflict outside Cargo.toml/Cargo.lock, which needs resolving by hand); nothing was pushed:"
@@ -215,9 +259,11 @@ jobs:
             fi
             if [ "$CHANGED" = true ] && [ "$STABLE" = true ]; then
               echo
-              echo "**\`$TAG\` is a stable OpenShell release.** Promote \`$BRANCH\` to main as described in"
-              echo "[docs/RELEASING.md]($REPO_URL/blob/main/docs/RELEASING.md#promoting-openshell-next-when-openshell-ships-stable):"
-              echo "update the version strings and CHANGELOG on \`$BRANCH\`, mark the tracking PR ready for review, and squash-merge it."
+              echo "**\`$TAG\` is a stable OpenShell release.** main gets it through the separate bump pull request from"
+              echo "\`chore/follow-upstream-$TAG\`, proposed by \`.github/workflows/follow-upstream.yml\`, as described in"
+              echo "[docs/RELEASING.md]($REPO_URL/blob/main/docs/RELEASING.md#updating-main-when-openshell-ships-stable)."
+              echo "Review that pull request and its docs and CHANGELOG; squash-merge it only after Ilan approves."
+              echo "\`$BRANCH\` keeps following the newest OpenShell tag, prereleases included."
             fi
           } > "$RUNNER_TEMP/body.md"
           cat "$RUNNER_TEMP/body.md" >> "$GITHUB_STEP_SUMMARY"
