@@ -64,36 +64,49 @@ before a tag exists.
 - Actions must be allowed to create attestations (the default for public repositories). If you restrict allowed actions,
   permit `actions/*`, `docker/*` and `anchore/sbom-action`. All actions are pinned to a commit SHA.
 
-## Promoting `openshell-next` when OpenShell ships stable
+## Updating `main` when OpenShell ships stable
 
-`openshell-next` (see `docs/DEVELOPING.md`, "Tracking the next OpenShell release") builds against OpenShell
-prereleases. When upstream tags the stable `vX.Y.Z`, the workflow (04:17 and 07:17 UTC) moves the branch to it and adds a "stable
-release" note to the tracking issue. To bring it to `main`:
+| Branch | Follows | How it moves |
+|---|---|---|
+| `openshell-next` | the newest OpenShell tag, prereleases included | `.github/workflows/openshell-next.yml` (04:17 and 07:17 UTC) commits and pushes bumps directly to the branch |
+| `main` | the newest **stable** OpenShell release | `.github/workflows/follow-upstream.yml` proposes a separate bump pull request |
 
-1. Read the upstream release notes and the compare link in that comment; tick the tracking PR's checklist.
-2. On `openshell-next` (via a `chore/openshell-vX.Y.Z` PR into it, or directly if you maintain the branch), update
-   everything that names the old version: `git grep -n 'v\?0\.1\.[0-9]'` (README, AGENTS.md, docs, `Dockerfile`, the strings
-   in `src/`), regenerate the goldens (`UPDATE_GOLDEN=1 cargo test`, then review), and add a CHANGELOG line under
-   `## [Unreleased]`. The workflow only moves the pin, so these strings still name the old version until then.
-3. Retitle the tracking PR to `chore(deps): bump OpenShell crates to vX.Y.Z`, put `Closes #<tracking issue>` in it,
-   mark it ready for review, and squash-merge it once the required checks pass (`check`, `audit` and the `Security` jobs `actionlint`, `gitleaks`,
-   `cargo-deny`, `openshell-pin`). Those required checks come from the
-   PR's `pull_request` runs: your push in step 2 starts them; if the head is still a bot commit, select **Approve
-   workflows to run** on the PR (the `CI (dispatched)` statuses do not count as the required checks). `openshell-next` itself survives the
-   merge (the `protect-openshell-next` ruleset blocks the automatic branch deletion) and keeps tracking from `main`.
-4. Open a new tracking issue (label `openshell-next`) and a new draft PR for the following release, or let the
-   workflow create the issue at the next upstream tag; it links a compare view for opening the PR.
-5. Cut a release of openshell-annotate as usual if users should get the new pin.
+`openshell-next` reports its bumps and test results on the tracking issue labelled `openshell-next`
+([#98](https://github.com/ilanh/openshell-annotate/issues/98)). When it moves to a stable tag, that comment points to
+this section. `follow-upstream.yml` runs daily (05:43 UTC, plus 08:43 UTC as a backup) and on manual dispatch. It runs
+`scripts/follow-upstream.sh bump stable`, builds and tests the result, pushes `chore/follow-upstream-<tag>` and opens a
+pull request against `main` (see `docs/DEVELOPING.md`, "Following upstream releases"). For example,
+[#129](https://github.com/ilanh/openshell-annotate/pull/129) moved `main` to OpenShell v0.1.14.
 
-If `openshell-next` has already moved past the stable tag (to the next release's prereleases) before you promote, bump
-`main` directly instead: on a branch from `main`, run `scripts/openshell-next.sh bump vX.Y.Z`, do step 2 there and open a
-PR with `Closes #<tracking issue>` (OpenShell v0.1.8 went this way). `sync` keeps the newer pin when it merges `main`, so
-`openshell-next` stays on the prerelease; retitle the draft tracking PR for the next version or close it and let step 4
-replace it.
+To bring a stable release to `main`:
 
-Never promote a prerelease pin to `main`: stable openshell-annotate releases build against stable OpenShell only.
+1. Find the open bump pull request from `chore/follow-upstream-vX.Y.Z`, labelled `follow-upstream`. If there is none
+   yet, you can run the **Follow upstream releases** workflow by hand.
+   - If the workflow pushed the branch but could not open the pull request (for example, GitHub Actions is not
+     allowed to create pull requests), open the pull request from that existing branch. The workflow does not propose
+     a tag again once its branch or a pull request for it exists.
+   - To prepare a bump by hand, open an issue first, create `chore/follow-upstream-vX.Y.Z` from `main`, run
+     `scripts/follow-upstream.sh bump stable vX.Y.Z`, commit with `git commit -s`, push and open the pull request.
+2. Read the upstream release notes and the compare link in the pull request. The bump rewrites the statements of the
+   current OpenShell pin and Rust version in the README, AGENTS.md, `Dockerfile`, ROADMAP.md and docs. On the bump
+   branch, review and update anything else that still names the old version: behaviour notes, generated policy
+   headers and goldens (`UPDATE_GOLDEN=1 cargo test`, then review). Add a CHANGELOG line under `## [Unreleased]`, and
+   run `scripts/verify-doc-versions.sh` and `scripts/verify-openshell-pin.sh`.
+3. Put `Closes #<issue>` in the pull request for the issue that covers the bump. Refer to the tracking issue as
+   `Refs #98` if needed, so it stays open.
+4. Wait for the required checks (`check`, `audit` and the `Security` jobs `actionlint`, `gitleaks`, `cargo-deny`,
+   `openshell-pin`). These come from the pull request's `pull_request` runs. If the head is still a bot commit, select
+   **Approve workflows to run** on the pull request; a person pushing to the bump branch also starts them. The
+   `CI (dispatched)` statuses do not count as the required checks.
+5. After Ilan approves, squash-merge the bump pull request. Bump pull requests are never merged automatically.
+6. Cut a release of openshell-annotate as usual if users should get the new pin, with the README and docs naming the
+   new versions (see "Cutting a release").
 
-Since 2026-12-19 `main` follows the newest stable OpenShell release: `.github/workflows/follow-upstream.yml` opens a bump pull request against `main` when a newer stable release exists (see docs/DEVELOPING.md, "Following upstream releases"). Promoting `openshell-next` is still possible, but when a bump pull request for the same stable tag is already open, finish that one (add the version notes from step 2) instead of opening a second.
+`openshell-next` is not merged into `main` to deliver a stable release. It keeps following the newest tag, and when
+`openshell-next.yml` next merges `main` into it, `scripts/openshell-next.sh sync` keeps the newer of the two pins. This
+applies even if `openshell-next` has already moved on to the next release's prereleases.
+
+Never put a prerelease pin on `main`: stable openshell-annotate releases build against stable OpenShell only.
 
 ## Installing
 

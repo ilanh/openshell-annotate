@@ -42,7 +42,7 @@ A change is not done until the docs that describe it match. Update them in the s
 | Directives or attributes (`src/directive.rs`, `src/spec.rs`, `src/generate.rs`) | `scripts/gen-docs.sh` (regenerates `docs/DIRECTIVES.md`) and `skills/annotate-openshell-policy/SKILL.md` if authoring guidance changes |
 | Release process (`scripts/release.sh`, `release.yml`, `install.sh`, packaging) | `docs/RELEASING.md` |
 | Pinned OpenShell version (`Cargo.toml`) | every doc that names the version (`git grep -n 'v0\.1\.[0-9]'`); `scripts/verify-doc-versions.sh` checks the statements of the current pin, version and Rust version |
-| OpenShell tracking (`scripts/openshell-*.sh`, `scripts/upstream-compat.sh`, `openshell-next.yml`, `upstream-compat.yml`) | `docs/DEVELOPING.md` (section 4) and the promotion steps in `docs/RELEASING.md` |
+| OpenShell tracking (`scripts/openshell-*.sh`, `scripts/upstream-compat.sh`, `openshell-next.yml`, `upstream-compat.yml`) | `docs/DEVELOPING.md` (section 4) and the steps for stable releases on `main` in `docs/RELEASING.md` |
 | Branch, issue or CI rules | `CONTRIBUTING.md`, `docs/DEVELOPING.md`, `.github/pull_request_template.md` |
 | Security checks (`security.yml`, `deny.toml`, `scripts/ci-tools.sh`, `scripts/verify-openshell-pin.sh`, `scripts/security-local.sh`) | `docs/DEVELOPING.md` (section 4) and `SECURITY.md` ("Supply chain") |
 | Anything user-visible | a line under `## [Unreleased]` in `CHANGELOG.md` |
