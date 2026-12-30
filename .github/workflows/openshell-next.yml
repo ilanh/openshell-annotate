@@ -9,8 +9,8 @@ name: openshell-next
 #
 # Pushes made with GITHUB_TOKEN do not trigger other workflows, so this job runs the test suite itself and then
 # dispatches ci.yml on the pushed commit (workflow_dispatch is the one event GITHUB_TOKEN may start). That run posts
-# `CI (dispatched) / check` and `/ audit` commit statuses, which show on the tracking PR. The PR's own `pull_request`
-# runs for the pushed commit wait for "Approve workflows to run" (GitHub's rule for GITHUB_TOKEN updates since 2026-06-11).
+# `CI (dispatched) / check` and `/ audit` commit statuses on the openshell-next commit.
+# main follows stable releases separately, through the bump pull requests of .github/workflows/follow-upstream.yml.
 # The scripts that move the branch (scripts/openshell-next.sh, scripts/openshell-tags.sh) always come from main: they
 # are copied to a temp dir before openshell-next is checked out and run against that checkout (OPENSHELL_ANNOTATE_ROOT).
 # Local equivalent: scripts/openshell-next.sh sync && scripts/openshell-next.sh update
@@ -59,7 +59,7 @@ jobs:
       contents: write # push the main merge / pin bump to openshell-next (never to main)
       issues: write # comment on the tracking issue
       actions: write # dispatch ci.yml on the pushed commit
-      pull-requests: read # find the tracking PR
+      pull-requests: read # find the stable bump pull request for main
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -222,7 +222,10 @@ jobs:
             exit 0
           fi
           sha=$(git rev-parse HEAD)
-          pr=$(gh pr list --head "$BRANCH" --base main --state open --json url --jq '.[0].url // empty')
+          pr=""
+          if [ "$CHANGED" = true ] && [ "$STABLE" = true ]; then
+            pr=$(gh pr list --head "chore/follow-upstream-$TAG" --base main --state all --json url --jq '.[0].url // empty')
+          fi
           {
             failed=""
             for o in "$SYNC" "$BUMP" "$TEST"; do [ "$o" = failure ] && failed=" ❌"; done
@@ -237,8 +240,10 @@ jobs:
             echo "| Merge of main | $(icon "$SYNC") |"
             echo "| Pin update | $(icon "$BUMP")$([ "$CHANGED" = true ] || [ "$BUMP" != success ] || echo ", already on the newest tag") |"
             echo "| Tests (fmt, clippy, test, docs) | $(icon "$TEST") |"
-            echo "| Branch | [\`$BRANCH\` @ \`${sha:0:12}\`]($REPO_URL/commit/$sha)$([ "$PUSHED" = true ] && echo ", pushed; ci.yml dispatched (reports as \`CI (dispatched)\` statuses; the PR's own checks wait for approval)") |"
-            echo "| Tracking PR | ${pr:-none open: [open one]($REPO_URL/compare/main...$BRANCH?expand=1) as a draft} |"
+            echo "| Branch | [\`$BRANCH\` @ \`${sha:0:12}\`]($REPO_URL/commit/$sha)$([ "$PUSHED" = true ] && echo ", pushed; ci.yml dispatched (reports as \`CI (dispatched)\` statuses)") |"
+            if [ "$CHANGED" = true ] && [ "$STABLE" = true ]; then
+              echo "| Stable bump PR for main | ${pr:-[follow-upstream runs]($REPO_URL/actions/workflows/follow-upstream.yml)} |"
+            fi
             echo "| Run | $RUN_URL |"
             if [ "$SYNC" = failure ]; then
               echo; echo "Merging main failed (usually a conflict outside Cargo.toml/Cargo.lock, which needs resolving by hand); nothing was pushed:"
@@ -254,9 +259,11 @@ jobs:
             fi
             if [ "$CHANGED" = true ] && [ "$STABLE" = true ]; then
               echo
-              echo "**\`$TAG\` is a stable OpenShell release.** Promote \`$BRANCH\` to main as described in"
-              echo "[docs/RELEASING.md]($REPO_URL/blob/main/docs/RELEASING.md#promoting-openshell-next-when-openshell-ships-stable):"
-              echo "update the version strings and CHANGELOG on \`$BRANCH\`, mark the tracking PR ready for review, and squash-merge it."
+              echo "**\`$TAG\` is a stable OpenShell release.** main gets it through the separate bump pull request from"
+              echo "\`chore/follow-upstream-$TAG\`, proposed by \`.github/workflows/follow-upstream.yml\`, as described in"
+              echo "[docs/RELEASING.md]($REPO_URL/blob/main/docs/RELEASING.md#updating-main-when-openshell-ships-stable)."
+              echo "Review that pull request and its docs and CHANGELOG; squash-merge it only after Ilan approves."
+              echo "\`$BRANCH\` keeps following the newest OpenShell tag, prereleases included."
             fi
           } > "$RUNNER_TEMP/body.md"
           cat "$RUNNER_TEMP/body.md" >> "$GITHUB_STEP_SUMMARY"

@@ -172,8 +172,9 @@ By hand: `scripts/follow-upstream.sh bump stable` (or `bump stable vX.Y.Z`) on a
 `openshell-next` is the one long-lived branch besides `main`. It is `main` plus the OpenShell pin moved to the newest
 upstream tag, prereleases included (for example `v0.1.11-pre.2` while `main` is on `v0.1.13`), plus any fix that only
 makes sense on that version. It exists so the next OpenShell is integrated, and its breakage fixed, before it ships as
-stable. A draft pull request `openshell-next` → `main` and an issue labelled `openshell-next` track it; the issue gets a
-comment for every new upstream tag.
+stable. An issue labelled `openshell-next` ([#98](https://github.com/ilanh/openshell-annotate/issues/98)) tracks it and gets a
+comment for every new upstream tag. Stable releases reach `main` separately through the `follow-upstream` bump pull
+requests (above).
 
 `.github/workflows/openshell-next.yml` runs twice daily (04:17 and 07:17 UTC) and on manual dispatch (optional `tag` input to pin a
 specific tag, `report` to comment even when nothing changed). The later schedule is a backup: GitHub may start scheduled
@@ -196,15 +197,10 @@ comment) if the pin is unchanged and everything already passed. Dispatch it by h
    toolchain the branch's own `ci.yml` pins;
 4. pushes the branch, even when the tests fail (the branch mirrors upstream; the fix is made on top), then dispatches
    `ci.yml` on it, because a push with `GITHUB_TOKEN` starts no `push` workflow. The dispatched run publishes its result
-   as the commit statuses `CI (dispatched) / check` and `CI (dispatched) / audit`, which is what the tracking PR shows.
-   The PR's own `pull_request` runs for that commit (CI, Upstream compatibility, Release) are created *awaiting
-   approval*: since 2026-06-11 GitHub holds every `pull_request` run caused by a `GITHUB_TOKEN` update until someone with
-   write access selects **Approve workflows to run** on the PR, whatever the fork-approval setting says. Approving is
-   optional while the PR is a draft; the named `check` / `audit` checks appear only after that, or after a person
-   pushes to the branch;
+   as the commit statuses `CI (dispatched) / check` and `CI (dispatched) / audit` on the pushed commit;
 5. comments on the tracking issue when the pin moved, the branch was created, or the merge or tests failed: the old and
    new tag, links to the upstream release and compare view, the test result and log tail, and the run. A **stable** tag
-   adds a note to promote the branch (see "Promoting `openshell-next`" in `docs/RELEASING.md`).
+   adds a note pointing to the separate `follow-upstream` bump pull request for `main` (see "Updating `main` when OpenShell ships stable" in `docs/RELEASING.md`).
 
 It uses only `GITHUB_TOKEN` (`contents: write` for `openshell-next`, `issues: write`, `actions: write` to dispatch CI,
 `pull-requests: read`; the dispatched CI run adds `statuses: write` for its status job). It never pushes to `main` or opens pull requests. The branch tooling always comes from `main`:
