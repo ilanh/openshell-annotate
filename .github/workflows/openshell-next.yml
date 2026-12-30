@@ -68,7 +68,7 @@ jobs:
       - name: Keep main's branch tooling
         run: |
           mkdir -p "$RUNNER_TEMP/tools"
-          cp scripts/openshell-next.sh scripts/openshell-tags.sh "$RUNNER_TEMP/tools/"
+          cp scripts/openshell-next.sh scripts/openshell-tags.sh scripts/verify-doc-versions.sh "$RUNNER_TEMP/tools/"
           {
             echo "TOOLS=$RUNNER_TEMP/tools"
             echo "OPENSHELL_ANNOTATE_ROOT=$GITHUB_WORKSPACE"
@@ -107,12 +107,51 @@ jobs:
         env:
           WANT: ${{ inputs.tag }}
         run: |
+          # Only a real bump may create a tracking commit. Fail instead of committing unrelated or leftover edits.
+          dirty=$(git status --porcelain --untracked-files=no)
+          if [ -n "$dirty" ]; then
+            echo "::error::tracked files have uncommitted changes before the pin update; refusing to commit them as a pin bump" >&2
+            printf '%s\n' "$dirty" >&2
+            exit 1
+          fi
           "$TOOLS/openshell-next.sh" update "$WANT" 2>&1 | tee "$RUNNER_TEMP/update.log"
-          if ! git diff --quiet; then
+          changed=$(sed -n 's/^changed=//p' "$RUNNER_TEMP/update.log")
+          if [ "$changed" = true ]; then
             tag=$(sed -n 's/^tag=//p' "$RUNNER_TEMP/update.log")
             prev=$(sed -n 's/^previous=//p' "$RUNNER_TEMP/update.log")
-            git commit -a --signoff -m "chore(deps): track OpenShell $tag on openshell-next" \
+            checker="$TOOLS/verify-doc-versions.sh"
+            if [ -x scripts/verify-doc-versions.sh ]; then checker=scripts/verify-doc-versions.sh; fi
+            allowed=$(printf '%s\n' Cargo.toml Cargo.lock; "$checker" --files pin)
+            changed_files=$(git diff --name-only HEAD)
+            unexpected=""
+            while IFS= read -r f; do
+              [ -n "$f" ] || continue
+              if ! printf '%s\n' "$allowed" | grep -Fqx -- "$f"; then
+                unexpected="$unexpected$f"$'\n'
+              fi
+            done <<< "$changed_files"
+            if [ -n "$unexpected" ]; then
+              echo "::error::the pin update changed unexpected files; refusing to commit" >&2
+              printf '%s' "$unexpected" >&2
+              exit 1
+            fi
+            [ -n "$changed_files" ] || { echo "::error::the pin update reported a change but changed no files" >&2; exit 1; }
+            while IFS= read -r f; do
+              [ -n "$f" ] || continue
+              git add -- "$f"
+            done <<< "$changed_files"
+            git commit --signoff -m "chore(deps): track OpenShell $tag on openshell-next" \
               -m "Automated by .github/workflows/openshell-next.yml. Upstream changes: $UPSTREAM/compare/$prev...$tag"
+          elif [ "$changed" = false ]; then
+            dirty=$(git status --porcelain --untracked-files=no)
+            if [ -n "$dirty" ]; then
+              echo "::error::uncommitted changes but no new OpenShell tag; refusing to commit" >&2
+              printf '%s\n' "$dirty" >&2
+              exit 1
+            fi
+          else
+            echo "::error::could not determine whether the OpenShell pin changed; refusing to commit" >&2
+            exit 1
           fi
 
       # After the merge and the bump: the toolchain is the highest rust-version of openshell-annotate and the pinned

@@ -25,8 +25,13 @@ log, that this repository's `release.yml` produced exactly those bytes from the 
 1. Start from an up-to-date `main`. Make sure `CHANGELOG.md` has any hand-written notes under `## [Unreleased]`.
 2. `scripts/release.sh 0.2.0` (or `0.2.0-rc.1`). It bumps `Cargo.toml` and `Cargo.lock`, moves the unreleased notes
    into a new `## [0.2.0]` section together with the squash-merged PR titles since the previous tag, and prints the next
-   commands. It edits files only: it never commits, tags or pushes.
-3. Review `git diff`, then open a PR from a `chore/release-v0.2.0` branch (`main` is protected) and merge it.
+   commands. It edits files only: it never commits, tags or pushes. It also moves the `version` defaults of
+   `actions/setup` and `actions/check`, regenerates the tables in `docs/GITHUB_ACTIONS.md`, rewrites the
+   statements of the current openshell-annotate version in the README, `SECURITY.md` and docs
+   (`scripts/verify-doc-versions.sh --fix crate`), and then runs `scripts/verify-doc-versions.sh`.
+3. Review `git diff`. The README and docs must name the new version, the current OpenShell pin and the Rust
+   version; `scripts/verify-doc-versions.sh` (run by `release.sh`, by CI and by `scripts/ci-local.sh`)
+   fails and lists `file:line` for every statement that does not. Then open a PR from a `chore/release-v0.2.0` branch (`main` is protected) and merge it.
 4. Tag the merged commit on `main` and push the tag. This is the step that publishes:
    ```
    git checkout main && git pull --ff-only

@@ -8,7 +8,7 @@ build that downloads crates takes longer.
 
 | Needed for | What |
 |---|---|
-| everything | Git, a C compiler (`build-essential` / Xcode command line tools: the tree-sitter grammars are C), network access to crates.io and github.com (the OpenShell schema crate is a git dependency on the `v0.1.13` tag) |
+| everything | Git, a C compiler (`build-essential` / Xcode command line tools: the tree-sitter grammars are C), network access to crates.io and github.com (the OpenShell schema crate is a git dependency on the `v0.1.14` tag) |
 | build and test | Rust **1.95** or newer through [rustup](https://rustup.rs). CI pins 1.95 |
 | Docker image (optional) | Docker with BuildKit |
 | sandbox flow (optional) | the `openshell` CLI and `openshell-prover` at 0.1.10, a running OpenShell gateway, and Docker (see section 7) |
@@ -49,7 +49,8 @@ Expected: four result lines, all `ok` (26 unit tests, 30 CLI tests in `tests/cli
 ## 4. Run what CI runs
 
 CI (`.github/workflows/ci.yml`) runs `cargo fmt --check`, `cargo clippy --all-targets --locked -- -D warnings`,
-`cargo test --locked`, `scripts/gen-docs.sh --check` and `scripts/gen-actions-docs.sh --check`, plus `cargo audit`. All but the audit are one command:
+`cargo test --locked`, `scripts/gen-docs.sh --check`, `scripts/gen-actions-docs.sh --check`,
+`scripts/verify-doc-versions.sh` and `tests/openshell-next.sh`, plus `cargo audit`. All but the audit are one command:
 
 ```
 TOOLCHAIN=1.95 scripts/ci-local.sh     # pinned like CI; omit TOOLCHAIN to use your default toolchain
@@ -140,19 +141,23 @@ choice of the tag is replaced.
 crates to the newest stable tag when it is newer than `main`'s pin and, when that release needs a newer Rust, raises
 `rust-version` in `Cargo.toml` and the hard-coded Rust versions in `ci.yml`, `security.yml`, `release.yml`, the
 `Dockerfile` and the `actions/lib/setup.sh` fallback (never lowered). It then installs the toolchain the result needs,
-runs fmt, clippy, the tests, the gateway policy tests, the docs check and `scripts/verify-openshell-pin.sh`, pushes
-`chore/follow-upstream-<tag>` and opens a pull request against `main` labelled `follow-upstream`. The pull request
-lists the upstream release and compare links, the toolchain change, the test result, and the places that still name the
-old version (`scripts/follow-upstream.sh versions`).
+runs fmt, clippy, the tests, the gateway policy tests, the docs checks, `scripts/verify-doc-versions.sh` and
+`scripts/verify-openshell-pin.sh`, pushes `chore/follow-upstream-<tag>` and opens a pull request against `main` labelled
+`follow-upstream`. The pull request lists the upstream release and compare links, the toolchain change, the test
+result, and any place that still names another version (`scripts/follow-upstream.sh versions`).
 
 - **Never merged automatically.** A bump pull request waits for review and Ilan's approval like any other pull request.
 - **No duplicates.** The branch name carries the tag. When that branch exists, or a pull request from it exists in any
   state (open, merged or closed), the tag is not proposed again; a rejected bump stays rejected until a newer release.
   The two daily slots share one concurrency group. When a newer stable release appears while an older bump pull request
   is still open, the older one gets one comment saying so.
-- **Before merging a bump**, review the upstream changes and update what names the old version: behaviour notes in the
-  README and docs, generated policy headers, goldens (`UPDATE_GOLDEN=1 cargo test`), and add a CHANGELOG line under
-  `## [Unreleased]`. The workflow only moves the pin and the toolchain.
+- **Doc versions.** After moving the pin or the toolchain, the bump rewrites the statements of the current OpenShell
+  pin and Rust version in the README, AGENTS.md, Dockerfile, ROADMAP.md and docs to the versions in `Cargo.toml`
+  (`scripts/verify-doc-versions.sh --fix pin` and `--fix rust`), so the bump pull request already names the new
+  versions there.
+- **Before merging a bump**, review the upstream changes and update what still names the old version: behaviour notes
+  in the README and docs, generated policy headers, goldens (`UPDATE_GOLDEN=1 cargo test`), and add a CHANGELOG line
+  under `## [Unreleased]`. The workflow moves the pin and the toolchain and rewrites the current-version statements.
 - **Checks.** The bump commit is pushed with `GITHUB_TOKEN`, so its `pull_request` runs wait for **Approve workflows to
   run**; the workflow dispatches `ci.yml` and `security.yml` on the branch instead. A person pushing to the bump branch
   (for example the version notes) starts the normal checks.
@@ -178,10 +183,13 @@ comment) if the pin is unchanged and everything already passed. Dispatch it by h
 
 1. checks out `openshell-next` (recreating it from `main` if it was deleted) and merges `origin/main` into it with a
    signed-off merge commit. If both sides changed the pin it keeps the newer tag (and the branch's `rust-version` when
-   it is higher than main's); any other conflict stops the run without pushing and is reported on the issue for a
-   human to resolve;
-2. moves the pin when upstream has a newer tag (`scripts/openshell-next.sh update`) and commits it as
-   `github-actions[bot]` with a `Signed-off-by` line;
+   it is higher than main's). Conflicts in files checked by `scripts/verify-doc-versions.sh` are also resolved when
+   the conflicting lines differ only in their current OpenShell pin or Rust statements; the same merge commit rewrites
+   those statements to the resulting versions. Any other conflict stops the run without pushing and is reported on the
+   issue for a human to resolve;
+2. moves the pin when upstream has a newer tag (`scripts/openshell-next.sh update`) and commits Cargo.toml, Cargo.lock
+   and the rewritten pin statements as `github-actions[bot]` with a `Signed-off-by` line. When there is no newer tag it
+   commits nothing, and unexpected uncommitted changes fail the step;
 3. installs the Rust version the branch needs, the highest `rust-version` of openshell-annotate and the pinned
    OpenShell crates (`scripts/openshell-next.sh toolchain`; v0.1.11-pre.2 needs 1.95), and runs `cargo fmt --check`,
    clippy, `cargo test --locked` and `scripts/gen-docs.sh --check` in the same job. The dispatched `ci.yml` uses the
