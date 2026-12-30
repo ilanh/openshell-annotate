@@ -3,6 +3,8 @@
 #   scripts/verify-doc-versions.sh          # check: exit 1 and list file:line for every stale or missing statement
 #   scripts/verify-doc-versions.sh --fix    # rewrite those statements to the current versions, then check
 #   scripts/verify-doc-versions.sh --fix pin|rust|crate   # rewrite only statements of that kind, then check
+#   scripts/verify-doc-versions.sh --files [pin|rust|crate]   # list the files the rules cover
+#   scripts/verify-doc-versions.sh --normalize-versions <file> <input>   # print <input> with <file>'s pin and Rust versions masked
 # Run by the "docs name the current versions" step of the check job in .github/workflows/ci.yml, by
 # scripts/ci-local.sh and by scripts/release.sh. scripts/follow-upstream.sh runs --fix after a bump, and
 # scripts/openshell-next.sh after it moves the openshell-next pin.
@@ -43,20 +45,25 @@ cd "$ROOT"
 
 FIX=false
 ONLY=""
+MODE=check
 case "${1:-}" in
   --fix) FIX=true; ONLY="${2:-}" ;;
+  --files) MODE=files; ONLY="${2:-}" ;;
+  --normalize-versions) MODE=normalize; [ $# -eq 3 ] || exit 2 ;;
   "") ;;
   -h|--help) sed -n '2,6p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
   *) sed -n '2,6p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2 ;;
 esac
 case "$ONLY" in ""|pin|rust|crate) ;; *) echo "--fix takes pin, rust or crate" >&2; exit 2 ;; esac
 
+if [ "$MODE" = check ]; then
 crate=$(awk '/^\[package\]/{p=1;next} /^\[/{p=0} p && /^version[[:space:]]*=/{sub(/^version[[:space:]]*=[[:space:]]*"/,"");sub(/".*$/,"");print;exit}' Cargo.toml)
 pin=$(sed -nE 's/^openshell-policy-schema[[:space:]]*=.*tag[[:space:]]*=[[:space:]]*"([^"]+)".*/\1/p' Cargo.toml | head -n 1)
 rust=$(sed -nE 's/^rust-version[[:space:]]*=[[:space:]]*"([^"]+)".*/\1/p' Cargo.toml | head -n 1)
 [ -n "$crate" ] || { echo "::error::no [package] version in Cargo.toml" >&2; exit 1; }
 [ -n "$pin" ] || { echo "::error::no openshell-policy-schema tag in Cargo.toml" >&2; exit 1; }
 [ -n "$rust" ] || { echo "::error::no rust-version in Cargo.toml" >&2; exit 1; }
+fi
 
 # Tab-separated rules: kind, file, prefix (ends right before the version), suffix ("" = anything, "$" = end of line).
 # kind: pin | rust | crate (version written vX) | nov (crate version written without the v, image tags)
@@ -142,6 +149,26 @@ scan() {
 }
 
 TAB=$(printf '\t')
+if [ "$MODE" = files ]; then
+  while IFS="$TAB" read -r kind file pre suf; do
+    [ -n "$kind" ] || continue
+    if want_kind "$kind"; then printf '%s\n' "$file"; fi
+  done < <(rules) | awk '!seen[$0]++'
+  exit 0
+fi
+if [ "$MODE" = normalize ]; then
+  ndir=$(mktemp -d)
+  trap 'rm -rf "$ndir"' EXIT
+  cat "$3" > "$ndir/a"
+  while IFS="$TAB" read -r kind file pre suf; do
+    [ "$file" = "$2" ] || continue
+    case "$kind" in pin|rust) ;; *) continue ;; esac
+    scan "$kind" "$ndir/a" "$pre" "$suf" "@OPENSHELL_VERSION@" fix > "$ndir/b"
+    mv "$ndir/b" "$ndir/a"
+  done < <(rules)
+  cat "$ndir/a"
+  exit 0
+fi
 if $FIX; then
   while IFS="$TAB" read -r kind file pre suf; do
     [ -n "$kind" ] || continue

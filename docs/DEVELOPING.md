@@ -8,7 +8,7 @@ build that downloads crates takes longer.
 
 | Needed for | What |
 |---|---|
-| everything | Git, a C compiler (`build-essential` / Xcode command line tools: the tree-sitter grammars are C), network access to crates.io and github.com (the OpenShell schema crate is a git dependency on the `v0.1.13` tag) |
+| everything | Git, a C compiler (`build-essential` / Xcode command line tools: the tree-sitter grammars are C), network access to crates.io and github.com (the OpenShell schema crate is a git dependency on the `v0.1.14` tag) |
 | build and test | Rust **1.95** or newer through [rustup](https://rustup.rs). CI pins 1.95 |
 | Docker image (optional) | Docker with BuildKit |
 | sandbox flow (optional) | the `openshell` CLI and `openshell-prover` at 0.1.10, a running OpenShell gateway, and Docker (see section 7) |
@@ -49,8 +49,8 @@ Expected: four result lines, all `ok` (26 unit tests, 30 CLI tests in `tests/cli
 ## 4. Run what CI runs
 
 CI (`.github/workflows/ci.yml`) runs `cargo fmt --check`, `cargo clippy --all-targets --locked -- -D warnings`,
-`cargo test --locked`, `scripts/gen-docs.sh --check`, `scripts/gen-actions-docs.sh --check` and
-`scripts/verify-doc-versions.sh`, plus `cargo audit`. All but the audit are one command:
+`cargo test --locked`, `scripts/gen-docs.sh --check`, `scripts/gen-actions-docs.sh --check`,
+`scripts/verify-doc-versions.sh` and `tests/openshell-next.sh`, plus `cargo audit`. All but the audit are one command:
 
 ```
 TOOLCHAIN=1.95 scripts/ci-local.sh     # pinned like CI; omit TOOLCHAIN to use your default toolchain
@@ -183,10 +183,13 @@ comment) if the pin is unchanged and everything already passed. Dispatch it by h
 
 1. checks out `openshell-next` (recreating it from `main` if it was deleted) and merges `origin/main` into it with a
    signed-off merge commit. If both sides changed the pin it keeps the newer tag (and the branch's `rust-version` when
-   it is higher than main's); any other conflict stops the run without pushing and is reported on the issue for a
-   human to resolve;
-2. moves the pin when upstream has a newer tag (`scripts/openshell-next.sh update`) and commits it as
-   `github-actions[bot]` with a `Signed-off-by` line;
+   it is higher than main's). Conflicts in files checked by `scripts/verify-doc-versions.sh` are also resolved when
+   the conflicting lines differ only in their current OpenShell pin or Rust statements; the same merge commit rewrites
+   those statements to the resulting versions. Any other conflict stops the run without pushing and is reported on the
+   issue for a human to resolve;
+2. moves the pin when upstream has a newer tag (`scripts/openshell-next.sh update`) and commits Cargo.toml, Cargo.lock
+   and the rewritten pin statements as `github-actions[bot]` with a `Signed-off-by` line. When there is no newer tag it
+   commits nothing, and unexpected uncommitted changes fail the step;
 3. installs the Rust version the branch needs, the highest `rust-version` of openshell-annotate and the pinned
    OpenShell crates (`scripts/openshell-next.sh toolchain`; v0.1.11-pre.2 needs 1.95), and runs `cargo fmt --check`,
    clippy, `cargo test --locked` and `scripts/gen-docs.sh --check` in the same job. The dispatched `ci.yml` uses the
